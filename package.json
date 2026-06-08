@@ -30,7 +30,7 @@
   },
   "scripts": {
     "build": "tsup",
-    "prepublishOnly": "npm run build",
+    "prepare": "npm run build",
     "clean": "rm -rf dist",
     "dev": "tsx watch --env-file=.env tests/manual.ts",
     "test": "vitest run",
