@@ -8,14 +8,14 @@ import type {
 } from '../../../../core/types/request.js';
 import type { HelixResponse } from '../../../../core/types/responses/llm.response.js';
 import type { Helix } from '../../../../createHelix.js';
-import type { GcsLocation } from './../files/vertex.gcs.js';
-import { parseGsUri } from './../files/vertex.gcs.js';
+import type { GcsLocation } from '../files/google-enterprise.gcs.js';
+import { parseGsUri } from '../files/google-enterprise.gcs.js';
 
-import { mapVertexError } from './../vertex.errors.js';
+import { mapGoogleEnterpriseError } from '../google-enterprise.errors.js';
 import {
   toGenerateContentParams,
   toHelixResponse,
-} from './vertex.responses.mapper.js';
+} from './google-enterprise.responses.mapper.js';
 
 async function fetchFileMimeTypes(
   storage: Storage,
@@ -64,11 +64,11 @@ async function createResponse(
         ? await fetchFileMimeTypes(storage, gcsLocation, params)
         : new Map<string, string>();
 
-    const vertexSDKParams = toGenerateContentParams(params, mimeMap);
-    const raw = await client.models.generateContent(vertexSDKParams);
+    const GoogleEnterpriseSDKParams = toGenerateContentParams(params, mimeMap);
+    const raw = await client.models.generateContent(GoogleEnterpriseSDKParams);
     return toHelixResponse(raw, config);
   } catch (err) {
-    throw mapVertexError(err);
+    throw mapGoogleEnterpriseError(err);
   }
 }
 

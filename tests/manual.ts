@@ -25,34 +25,37 @@ import { createHelix } from '../src/createHelix.js';
 //   apiKey: process.env.HELIX_OPENAI_API_KEY!,
 // };
 
-// VERTEX
+// GOOGLE ENTERPRISE (VERTEX AI)
 const credentials = JSON.parse(
-  readFileSync(process.env.HELIX_VERTEX_KEY_FILE ?? './key-axium.json', 'utf8'),
+  readFileSync(
+    process.env.HELIX_GOOGLE_ENTERPRISE_KEY_FILE ?? './key-axium.json',
+    'utf8',
+  ),
 );
 
 const config: HelixConfig = {
-  provider: 'vertex',
-  projectId: process.env.HELIX_VERTEX_PROJECT_ID!,
+  provider: 'google-enterprise',
+  projectId: process.env.HELIX_GOOGLE_ENTERPRISE_PROJECT_ID!,
   credentials,
   // Bucket
-  location: process.env.HELIX_VERTEX_LOCATION!,
-  bucketUri: process.env.HELIX_VERTEX_BUCKET_URI!,
+  location: process.env.HELIX_GOOGLE_ENTERPRISE_LOCATION!,
+  bucketUri: process.env.HELIX_GOOGLE_ENTERPRISE_BUCKET_URI!,
 };
 
 const helix = createHelix(config);
 
 // ── happy path ──────────────────────────────────────────────────────────────
 
-// const ok = await helix.test.connection();
-// console.log('test:', ok);
+const ok = await helix.test.connection();
+console.log('test:', ok);
 
 // ── error scenarios ─────────────────────────────────────────────────────────
 // await runErrorScenarios(helix, config);
 
 // ── optional: list models ────────────────────────────────────────────────────
 
-// const models = await helix.models.list();
-// console.log('models count:', models);
+const models = await helix.models.list();
+console.log('models count:', models);
 
 // ── optional: happy response ─────────────────────────────────────────────────
 
@@ -131,25 +134,25 @@ console.log('files:', files);
 // );
 // console.log('fileById:', fileById);
 
-const resWithFile = await helix.responses.create({
-  model: 'gemini-2.5-flash',
-  input: [
-    {
-      role: 'user',
-      content: [
-        {
-          type: 'input_file',
-          file_id:
-            'gs://axium-test/helix/04f1f5c6-46a1-4d40-a1d9-c6c3a68a634f.pdf',
-        },
-        { type: 'input_text', text: '¿Qué contiene este archivo?' },
-      ],
-    },
-  ],
-  max_output_tokens: 200,
-  temperature: 0.2,
-});
-console.log('resWithFileContent:', resWithFile);
+// const resWithFile = await helix.responses.create({
+//   model: 'gemini-2.5-flash',
+//   input: [
+//     {
+//       role: 'user',
+//       content: [
+//         {
+//           type: 'input_file',
+//           file_id:
+//             'gs://axium-test/helix/04f1f5c6-46a1-4d40-a1d9-c6c3a68a634f.pdf',
+//         },
+//         { type: 'input_text', text: '¿Qué contiene este archivo?' },
+//       ],
+//     },
+//   ],
+//   max_output_tokens: 200,
+//   temperature: 0.2,
+// });
+// console.log('resWithFileContent:', resWithFile);
 
 // const deleted = await helix.files.delete(
 //   'gs://axium-test/helix/ceb1048f-ee2b-43cc-a87e-0cb44ee82dbf',

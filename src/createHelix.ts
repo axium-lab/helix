@@ -15,8 +15,8 @@ import { mapOpenAIError } from './internal/providers/openai/openai.errors.js';
 import { mapAzureError } from './internal/providers/azure/azure.errors.js';
 import { mapGoogleAiStudioError } from './internal/providers/google-aistudio/google-aistudio.errors.js';
 import { wrapError } from './internal/providers/_shared/wrap-error.js';
-import { createVertexAdapter } from './internal/providers/vertex/vertex.js';
-import { mapVertexError } from './internal/providers/vertex/vertex.errors.js';
+import { createGoogleEnterpriseAdapter } from './internal/providers/google-enterprise/google-enterprise.js';
+import { mapGoogleEnterpriseError } from './internal/providers/google-enterprise/google-enterprise.errors.js';
 
 export interface Helix {
   responses: {
@@ -40,7 +40,7 @@ const errorMappers = {
   openai: mapOpenAIError,
   azure: mapAzureError,
   'google-aistudio': mapGoogleAiStudioError,
-  vertex: mapVertexError,
+  'google-enterprise': mapGoogleEnterpriseError,
 } as const satisfies Record<HelixProviderKind, (err: unknown) => HelixError>;
 
 export function createHelix(config: HelixConfig): Helix {
@@ -67,7 +67,7 @@ function buildAdapter(config: HelixConfig): Helix {
       return createAzureAdapter(config);
     case 'google-aistudio':
       return createGoogleAiStudioAdapter(config);
-    case 'vertex':
-      return createVertexAdapter(config);
+    case 'google-enterprise':
+      return createGoogleEnterpriseAdapter(config);
   }
 }

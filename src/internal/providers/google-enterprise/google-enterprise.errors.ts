@@ -5,9 +5,9 @@ import {
   type HelixErrorCategory,
 } from '../../../core/index.js';
 
-const PROVIDER = 'vertex' as const;
+const PROVIDER = 'google-enterprise' as const;
 
-// Vertex AI (y todas las APIs de Google) devuelven errores con el formato AIP-193:
+// Google Enterprise AI (y todas las APIs de Google) devuelven errores con el formato AIP-193:
 // https://google.aip.dev/193 — un objeto { code, message, status, details }.
 // El SDK @google/genai expone ApiError con `status` (HTTP) y `message` (string
 // que típicamente contiene el body de error serializado como JSON).
@@ -18,7 +18,7 @@ interface GoogleErrorObject {
   details?: unknown;
 }
 
-export function mapVertexError(err: unknown): HelixError {
+export function mapGoogleEnterpriseError(err: unknown): HelixError {
   if (isHelixError(err)) return err;
 
   if (err instanceof ApiError) return mapApiError(err);

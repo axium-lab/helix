@@ -2,10 +2,10 @@ export type HelixProviderKind =
   | 'openai'
   | 'azure'
   | 'google-aistudio'
-  | 'vertex';
+  | 'google-enterprise';
 
-// Service Account credentials for Google Cloud (Vertex AI).
-export interface VertexServiceAccountCredentials {
+// Service Account credentials for Google Cloud (Google Enterprise).
+export interface GoogleEnterpriseServiceAccountCredentials {
   client_email: string;
   private_key: string;
   type?: string;
@@ -20,10 +20,10 @@ type HelixConfigBase =
   | { provider: 'azure'; baseUrl: string; apiVersion: string }
   | { provider: 'google-aistudio'; baseUrl?: string }
   | {
-      provider: 'vertex';
+      provider: 'google-enterprise';
       projectId: string;
       location: string;
-      credentials: VertexServiceAccountCredentials;
+      credentials: GoogleEnterpriseServiceAccountCredentials;
       bucketUri?: string;
     };
 

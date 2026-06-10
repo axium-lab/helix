@@ -4,14 +4,19 @@ import { GoogleGenAI } from '@google/genai';
 import { HelixConfig } from '../../../core/index.js';
 import { Helix } from '../../../createHelix.js';
 import { sanitizeProviderConfig } from '../_shared/config.helpers.js';
-import { filesHandler } from './files/vertex.files.js';
-import { parseBucketUri } from './files/vertex.gcs.js';
-import { handleModels } from './vertex.models.js';
-import { responsesHandler } from './responses/vertex.responses.js';
+import { filesHandler } from './files/google-enterprise.files.js';
+import { parseBucketUri } from './files/google-enterprise.gcs.js';
+import { handleModels } from './google-enterprise.models.js';
+import { responsesHandler } from './responses/google-enterprise.responses.js';
 
-type VertexConfig = Extract<HelixConfig, { provider: 'vertex' }>;
+type GoogleEnterpriseConfig = Extract<
+  HelixConfig,
+  { provider: 'google-enterprise' }
+>;
 
-export function createVertexAdapter(config: VertexConfig): Helix {
+export function createGoogleEnterpriseAdapter(
+  config: GoogleEnterpriseConfig,
+): Helix {
   const client = new GoogleGenAI({
     vertexai: true,
     project: config.projectId,
