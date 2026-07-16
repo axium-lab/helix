@@ -8,3 +8,5 @@ key-*.json
 coverage/
 openspec/
 package-lock.json
+.github/
+.atl/
