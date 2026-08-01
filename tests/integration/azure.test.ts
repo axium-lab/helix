@@ -64,7 +64,7 @@ describe.skipIf(!hasAzure)("integration: azure", () => {
   });
 
   it(
-    "files lifecycle: create, list, delete",
+    "files lifecycle: create, list, get, delete",
     async () => {
       const helix = createHelix({
         provider: "azure",
@@ -91,6 +91,11 @@ describe.skipIf(!hasAzure)("integration: azure", () => {
 
         const list = await helix.files.list();
         expect(list.some((f) => f.id === uploadedId)).toBe(true);
+
+        const fetched = await helix.files.get(uploadedId);
+        expect(fetched.id).toBe(uploadedId);
+        expect(fetched.filename).toBe("sample.txt");
+        expect(fetched.bytes).toBe(uploaded.bytes);
       } finally {
         if (uploadedId) {
           const del = await helix.files.delete(uploadedId);

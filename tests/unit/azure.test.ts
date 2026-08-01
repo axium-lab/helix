@@ -83,15 +83,17 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 
 describe("createAzureAdapter — SDK client construction", () => {
-  it("constructs AzureOpenAI with { apiKey, baseURL, apiVersion }", () => {
+  it("constructs AzureOpenAI with { apiKey, endpoint, apiVersion }", () => {
     const adapter = createAzureAdapter({
       provider: "azure",
       apiKey: "k",
       baseUrl: AZURE_BASE_URL,
       apiVersion: API_VERSION,
     });
+    // `endpoint`, no `baseURL`: es la opción que AzureOpenAI documenta para el
+    // recurso desnudo. `baseURL` exigiría incluir el sufijo /openai/.
     expect(AzureOpenAI).toHaveBeenCalledWith(
-      expect.objectContaining({ apiKey: "k", baseURL: AZURE_BASE_URL, apiVersion: API_VERSION }),
+      expect.objectContaining({ apiKey: "k", endpoint: AZURE_BASE_URL, apiVersion: API_VERSION }),
     );
     expect(adapter).toBeDefined();
     expect(typeof adapter.responses.create).toBe("function");
@@ -212,6 +214,8 @@ describe("createAzureAdapter — models.list", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
+      // `headers` es obligatorio: el adapter lee x-ms-request-id de la respuesta.
+      headers: new Headers(),
       json: () => Promise.resolve({
         data: [{ id: "gpt-4o" }, { id: "ada-002" }],
       }),
@@ -245,6 +249,7 @@ describe("createAzureAdapter — test()", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
+      headers: new Headers(),
       json: () => Promise.resolve({ data: [{ id: "gpt-4o" }] }),
     }));
 
@@ -263,6 +268,7 @@ describe("createAzureAdapter — test()", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
       ok: false,
       status: 401,
+      headers: new Headers(),
       json: () => Promise.resolve({}),
     }));
 

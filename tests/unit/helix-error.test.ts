@@ -20,11 +20,13 @@ describe("HelixError — construction", () => {
     expect(err.message).toBe("throttled");
   });
 
-  it("httpStatus, requestId, meta are optional", () => {
+  it("requestId and meta are optional; httpStatus always resolves to a number", () => {
     const minimal = new HelixError({ category: "unknown", provider: "openai", message: "x" });
-    expect(minimal.httpStatus).toBeUndefined();
     expect(minimal.requestId).toBeUndefined();
     expect(minimal.meta).toBeUndefined();
+    // A diferencia de lo que declaraba ADR-0006, httpStatus no es opcional en
+    // la clase: cuando el provider no da uno, se deriva de la categoría.
+    expect(minimal.httpStatus).toBe(500);
 
     const full = new HelixError({
       category: "rate_limit",
@@ -43,6 +45,28 @@ describe("HelixError — construction", () => {
     const original = new Error("network down");
     const err = new HelixError({ category: "connection_error", provider: "openai", message: "x", cause: original });
     expect(err.cause).toBe(original);
+  });
+
+  // Las categorías sin respuesta HTTP tienen su propio fallback: un fallo de
+  // red no es un 500 del provider, y un timeout tampoco.
+  it.each([
+    ["connection_error", 502],
+    ["timeout", 504],
+    ["auth_error", 500],
+    ["rate_limit", 500],
+  ] as const)("derives httpStatus %s → %i when the provider gives none", (category, expected) => {
+    const err = new HelixError({ category, provider: "openai", message: "x" });
+    expect(err.httpStatus).toBe(expected);
+  });
+
+  it("an explicit httpStatus always wins over the derived one", () => {
+    const err = new HelixError({
+      category: "connection_error",
+      provider: "openai",
+      message: "x",
+      httpStatus: 418,
+    });
+    expect(err.httpStatus).toBe(418);
   });
 
 });

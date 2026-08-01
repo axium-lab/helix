@@ -33,7 +33,7 @@ describe.skipIf(!hasOpenAI)("integration: openai", () => {
   });
 
   it(
-    "files lifecycle: create, list, delete",
+    "files lifecycle: create, list, get, delete",
     async () => {
       const helix = createHelix({
         provider: "openai",
@@ -57,8 +57,17 @@ describe.skipIf(!hasOpenAI)("integration: openai", () => {
         expect(uploaded.bytes).toBeGreaterThan(0);
         expect(uploaded.purpose).toBe("user_data");
 
+        // Only a real provider keeps state, so this is the one place where
+        // "the upload shows up in list()" can be asserted. llm-mock has no
+        // store — see tests/mock-server/openai.test.ts.
         const list = await helix.files.list();
         expect(list.some((f) => f.id === uploadedId)).toBe(true);
+
+        const fetched = await helix.files.get(uploadedId);
+        expect(fetched.id).toBe(uploadedId);
+        expect(fetched.filename).toBe("sample.txt");
+        expect(fetched.bytes).toBe(uploaded.bytes);
+        expect(fetched.status).toBe("ready");
       } finally {
         if (uploadedId) {
           const del = await helix.files.delete(uploadedId);
@@ -81,9 +90,9 @@ describe.skipIf(!hasOpenAI)("integration: openai", () => {
       });
 
       const buffer = await readFile(
-        new URL("./fixtures/fini-2-pages.pdf", import.meta.url),
+        new URL("./fixtures/sample.pdf", import.meta.url),
       );
-      const file = new File([buffer], "fini-2-pages.pdf", {
+      const file = new File([buffer], "sample.pdf", {
         type: "application/pdf",
       });
 

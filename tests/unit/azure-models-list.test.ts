@@ -13,12 +13,26 @@ const BASE_CONFIG = {
   apiVersion: "2024-10-01-preview",
 };
 
-function makeOkResponse(data: unknown[]) {
+// El adapter lee `res.headers.get('x-ms-request-id')` para propagar el request
+// id de Azure, así que todo doble de Response DEBE traer `headers`. Sin ellos
+// el acceso lanza un TypeError que wrapError convierte en un HelixError de
+// categoría 'unknown', enmascarando el error real que el test buscaba.
+function mockResponse(init: {
+  ok: boolean;
+  status: number;
+  body: unknown;
+  headers?: Record<string, string>;
+}) {
   return Promise.resolve({
-    ok: true,
-    status: 200,
-    json: () => Promise.resolve({ data }),
+    ok: init.ok,
+    status: init.status,
+    headers: new Headers(init.headers),
+    json: () => Promise.resolve(init.body),
   });
+}
+
+function makeOkResponse(data: unknown[], headers?: Record<string, string>) {
+  return mockResponse({ ok: true, status: 200, body: { data }, headers });
 }
 
 // ---------------------------------------------------------------------------
@@ -105,11 +119,12 @@ describe("azure models.list — happy path", () => {
 // Error branches (Phase 3)
 // ---------------------------------------------------------------------------
 
-function makeErrorResponse(status: number) {
-  return Promise.resolve({
+function makeErrorResponse(status: number, headers?: Record<string, string>) {
+  return mockResponse({
     ok: false,
     status,
-    json: () => Promise.resolve({ error: { code: status } }),
+    body: { error: { code: status } },
+    headers,
   });
 }
 
@@ -130,6 +145,43 @@ describe("azure models.list — error branches", () => {
         expect(err.meta?.operation).toBe("models.list");
         expect(err.message).toBe("helix-lib: Azure models.list — invalid api-key (HTTP 401)");
       }
+    }
+  });
+
+  // El request id de Azure es lo que hace depurable un fallo en soporte, y es
+  // la única razón por la que el adapter toca `res.headers`.
+  it("propagates x-ms-request-id into HelixError.requestId", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(() =>
+      makeErrorResponse(500, { "x-ms-request-id": "ms-req-123" })
+    ));
+
+    const helix = createHelix(BASE_CONFIG);
+    await expect(helix.models.list()).rejects.toMatchObject({
+      requestId: "ms-req-123",
+    });
+  });
+
+  it("falls back to apim-request-id when x-ms-request-id is absent", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(() =>
+      makeErrorResponse(500, { "apim-request-id": "apim-req-456" })
+    ));
+
+    const helix = createHelix(BASE_CONFIG);
+    await expect(helix.models.list()).rejects.toMatchObject({
+      requestId: "apim-req-456",
+    });
+  });
+
+  it("leaves requestId undefined when neither header is present", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(() => makeErrorResponse(500)));
+
+    const helix = createHelix(BASE_CONFIG);
+    try {
+      await helix.models.list();
+      expect.fail("Should have thrown");
+    } catch (err) {
+      expect(isHelixError(err)).toBe(true);
+      if (isHelixError(err)) expect(err.requestId).toBeUndefined();
     }
   });
 
@@ -212,11 +264,7 @@ describe("azure models.list — error branches", () => {
 describe("azure models.list — completeness (REQ-AZ-LM-2 + REQ-AZ-LM-7)", () => {
   it("undefined data.data → resolves [] without throwing (REQ-AZ-LM-2)", async () => {
     vi.stubGlobal("fetch", vi.fn().mockImplementation(() =>
-      Promise.resolve({
-        ok: true,
-        status: 200,
-        json: () => Promise.resolve({}), // no data property at all
-      })
+      mockResponse({ ok: true, status: 200, body: {} }) // no data property at all
     ));
 
     const helix = createHelix(BASE_CONFIG);
@@ -227,17 +275,11 @@ describe("azure models.list — completeness (REQ-AZ-LM-2 + REQ-AZ-LM-7)", () =>
 
   it("no filter applied — text-embedding-ada-002, whisper-1, gpt-4o all returned (REQ-AZ-LM-7)", async () => {
     vi.stubGlobal("fetch", vi.fn().mockImplementation(() =>
-      Promise.resolve({
-        ok: true,
-        status: 200,
-        json: () => Promise.resolve({
-          data: [
-            { id: "text-embedding-ada-002" },
-            { id: "whisper-1" },
-            { id: "gpt-4o" },
-          ],
-        }),
-      })
+      makeOkResponse([
+        { id: "text-embedding-ada-002" },
+        { id: "whisper-1" },
+        { id: "gpt-4o" },
+      ])
     ));
 
     const helix = createHelix(BASE_CONFIG);

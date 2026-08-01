@@ -6,6 +6,7 @@ export default defineConfig(({ mode }) => ({
     environment: "node",
     include: [
       "tests/unit/**/*.test.ts",
+      "tests/mock-server/**/*.test.ts",
       "tests/integration/**/*.test.ts",
     ],
     env: loadEnv(mode, process.cwd(), ""),

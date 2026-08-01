@@ -18,6 +18,8 @@ describe("azure test() — behavioral regression (REQ-AZ-005 replacement)", () =
       Promise.resolve({
         ok: true,
         status: 200,
+        // El adapter lee x-ms-request-id, así que el doble necesita headers.
+        headers: new Headers(),
         json: () => Promise.resolve({ data: [{ id: "gpt-4o" }] }),
       })
     ));
@@ -32,6 +34,7 @@ describe("azure test() — behavioral regression (REQ-AZ-005 replacement)", () =
       Promise.resolve({
         ok: false,
         status: 401,
+        headers: new Headers(),
         json: () => Promise.resolve({}),
       })
     ));
@@ -65,6 +68,7 @@ describe("azure test() — behavioral regression (REQ-AZ-005 replacement)", () =
       Promise.resolve({
         ok: true,
         status: 200,
+        headers: new Headers(),
         json: () => Promise.resolve({ data: [] }),
       })
     ));

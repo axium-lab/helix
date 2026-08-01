@@ -1,7 +1,7 @@
 # ADR-0006: Standardized HelixError Across All Providers
 
 - **Date**: 2026-04-29
-- **Status**: Accepted (planned — supersedes the error-passthrough provision of ADR-0002)
+- **Status**: Accepted (shipped, with deviations — see *Implementation notes*; supersedes the error-passthrough provision of ADR-0002)
 
 ## Context
 
@@ -39,3 +39,13 @@ Three architectural commitments follow:
 - The eleven categories are an enum-level contract: adding is a minor version bump, removing is a major. Names should not be casually changed.
 - `retryable` is a HINT, not a guarantee. Consumers own backoff and limit logic; helix only flags whether retry has any chance of succeeding.
 - Cross-provider research backing this decision is persisted in engram at `research/error-taxonomy` for future revisits.
+
+## Implementation notes
+
+The shipped `HelixError` (`src/core/errors/helix-error.ts`) diverges from the class sketch above on three points. They are recorded here because unit tests were written against the sketch and drifted silently until 2026-08-01.
+
+1. **`httpStatus` is required, not optional.** The constructor argument stays optional, but the field always resolves to a number: when a provider gives none, `fallbackHttpStatus()` derives one from the category (`connection_error` → 502, `timeout` → 504, everything else → 500). The rationale is in the source comment — some providers omit the status entirely, and others report a generic 400 for cases the category already describes better.
+2. **`retryable` was never implemented.** Consumers branch on `category` instead. Reintroducing it would be a minor version bump; until then the "retryable is a HINT" consequence above does not apply to any shipped API.
+3. **The provider union changed.** `"custom"` was never built and `"vertex"` shipped as `"google-enterprise"` (renamed in `115ce31`). The live union is `HelixProviderKind = "openai" | "azure" | "google-aistudio" | "google-enterprise"`, and commitment 1 above ("Vertex adapter performs body-level error synthesis") refers to the `google-enterprise` adapter.
+
+One further asymmetry, not a deviation from this ADR but worth recording: `meta` has two shapes. The SDK path spreads the upstream body into the root of `meta` (so `meta.code`, `meta.innererror`), while Azure's raw-`fetch` path for `models.list` nests it under `meta.body` alongside `meta.operation`. Unifying them is a breaking change to the error surface and has not been scheduled.

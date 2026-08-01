@@ -112,10 +112,24 @@ describe("mapOpenAIError — fallback paths", () => {
 });
 
 describe("mapOpenAIError — meta carries upstream body", () => {
-  it("APIError body is exposed via meta.body", () => {
+  // El cuerpo upstream se expande en la raíz de `meta`, no bajo `meta.body`:
+  // así `meta.code` / `meta.param` quedan a un nivel de acceso, y es la forma
+  // que asume el resto de la ruta SDK (ver meta.innererror en azure-errors).
+  // Ojo: la ruta de fetch crudo de Azure sí usa `meta.body` — son dos caminos
+  // distintos y hoy no comparten forma.
+  it("APIError body is spread into meta", () => {
     const err = buildAPIError(400, { error: { code: "missing_param", message: "no input", param: "input" } });
     const helix = mapOpenAIError(err);
     expect(helix.meta).toBeDefined();
-    expect(helix.meta?.body).toEqual({ code: "missing_param", message: "no input", param: "input" });
+    expect(helix.meta).toMatchObject({
+      code: "missing_param",
+      message: "no input",
+      param: "input",
+    });
+  });
+
+  it("meta is undefined when the APIError carries no body", () => {
+    const err = buildAPIError(500, {});
+    expect(mapOpenAIError(err).meta).toBeUndefined();
   });
 });

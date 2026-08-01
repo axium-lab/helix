@@ -38,11 +38,25 @@ function buildAzureMeta(err: APIError): Record<string, unknown> | undefined {
   };
 }
 
+// Azure señaliza el filtrado de contenido de dos maneras según el punto en el
+// que se dispare la política: `code: "content_filter"` en la raíz del error, o
+// `innererror.code: "ResponsibleAIPolicyViolation"` cuando viene de Responsible
+// AI. Sin la segunda rama, esos 400 se clasifican como invalid_request.
 function isResponsibleAIViolation(
-  _err: APIError,
+  err: APIError,
   code: string | undefined,
 ): boolean {
-  return code === 'content_filter';
+  if (code === 'content_filter') return true;
+
+  const body = err.error;
+  if (body === null || typeof body !== 'object') return false;
+
+  const innererror = (body as { innererror?: unknown }).innererror;
+  if (innererror === null || typeof innererror !== 'object') return false;
+
+  return (
+    (innererror as { code?: unknown }).code === 'ResponsibleAIPolicyViolation'
+  );
 }
 
 // ---------------------------------------------------------------------------

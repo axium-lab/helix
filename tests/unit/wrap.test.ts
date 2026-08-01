@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { wrap } from '../../src/internal/providers/_shared/wrap.js';
+import { wrapError } from '../../src/internal/providers/_shared/wrap-error.js';
 import { HelixError, isHelixError } from '../../src/core/errors/helix-error.js';
 import { mapOpenAIError } from '../../src/internal/providers/openai/openai.errors.js';
 
@@ -14,9 +14,9 @@ const testMapper = (err: unknown): HelixError =>
         cause: err,
       });
 
-describe('wrap — normaliza errores a HelixError', () => {
+describe('wrapError — normaliza errores a HelixError', () => {
   it('captura async reject', async () => {
-    const wrapped = wrap(
+    const wrapped = wrapError(
       { fail: async () => Promise.reject(new Error('async boom')) },
       testMapper,
     );
@@ -30,7 +30,7 @@ describe('wrap — normaliza errores a HelixError', () => {
   });
 
   it('captura sync throw dentro de async fn (antes del primer await)', async () => {
-    const wrapped = wrap(
+    const wrapped = wrapError(
       {
         fail: async () => {
           throw new Error('sync boom');
@@ -47,7 +47,7 @@ describe('wrap — normaliza errores a HelixError', () => {
   });
 
   it('captura throw de string (no-Error)', async () => {
-    const wrapped = wrap(
+    const wrapped = wrapError(
       {
         fail: async () => {
           throw 'string error';
@@ -65,7 +65,7 @@ describe('wrap — normaliza errores a HelixError', () => {
   });
 
   it('captura throw de null', async () => {
-    const wrapped = wrap(
+    const wrapped = wrapError(
       {
         fail: async () => {
           throw null;
@@ -82,7 +82,7 @@ describe('wrap — normaliza errores a HelixError', () => {
   });
 
   it('captura throw de objeto plano', async () => {
-    const wrapped = wrap(
+    const wrapped = wrapError(
       {
         fail: async () => {
           throw { code: 'WEIRD', message: 'plain object thrown' };
@@ -104,7 +104,7 @@ describe('wrap — normaliza errores a HelixError', () => {
   it('captura TypeError de acceso inseguro (caso bug google files)', async () => {
     // Simula lo que pasaba en google-aistudio.files.ts cuando params.file es null
     // y se intentaba acceder a params.file.type FUERA del try interno.
-    const wrapped = wrap(
+    const wrapped = wrapError(
       {
         create: async (params: { file: { type: string } | null }) => {
           const _type = (params.file as { type: string }).type; // TypeError si null
@@ -124,7 +124,7 @@ describe('wrap — normaliza errores a HelixError', () => {
   });
 });
 
-describe('wrap — NO double-wrap de HelixError existente', () => {
+describe('wrapError — NO double-wrap de HelixError existente', () => {
   it('preserva HelixError tal cual cuando ya fue mapeado adentro', async () => {
     const original = new HelixError({
       category: 'rate_limit',
@@ -134,7 +134,7 @@ describe('wrap — NO double-wrap de HelixError existente', () => {
       requestId: 'req_abc',
     });
 
-    const wrapped = wrap(
+    const wrapped = wrapError(
       {
         fail: async () => {
           throw original;
@@ -147,9 +147,9 @@ describe('wrap — NO double-wrap de HelixError existente', () => {
   });
 });
 
-describe('wrap — no toca el happy path', () => {
+describe('wrapError — no toca el happy path', () => {
   it('pasa el valor de retorno sin modificar', async () => {
-    const wrapped = wrap(
+    const wrapped = wrapError(
       {
         ok: async () => ({ id: '123', value: 'ok' }),
       },
@@ -160,7 +160,7 @@ describe('wrap — no toca el happy path', () => {
   });
 
   it('preserva los argumentos pasados al handler', async () => {
-    const wrapped = wrap(
+    const wrapped = wrapError(
       {
         echo: async (a: string, b: number, c: { x: boolean }) => ({ a, b, c }),
       },
@@ -175,7 +175,7 @@ describe('wrap — no toca el happy path', () => {
   });
 
   it('envuelve TODOS los métodos del namespace', async () => {
-    const wrapped = wrap(
+    const wrapped = wrapError(
       {
         a: async () => {
           throw new Error('a fails');

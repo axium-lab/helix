@@ -55,14 +55,19 @@ async function list(config: AzureConfig): Promise<ModelInfo[]> {
   const data = (await res.json()) as { data?: Array<{ id: string }> };
   const deployments = data.data ?? [];
 
-  return deployments.map((d) => ({
-    id: d.id,
-    object: HelixObject.Model,
-    type: undefined,
-    created: 0,
-    tools: [],
-    owned_by: 'azure',
-  }));
+  // ADR-0004: el listado se normaliza ordenado por id. Azure devuelve los
+  // deployments en el orden de creación de la cuenta, que no es estable entre
+  // recursos, así que el orden lo fija helix y no el backend.
+  return deployments
+    .map((d) => ({
+      id: d.id,
+      object: HelixObject.Model,
+      type: undefined,
+      created: 0,
+      tools: [],
+      owned_by: 'azure',
+    }))
+    .sort((a, b) => a.id.localeCompare(b.id));
 }
 
 export function handleModels(config: AzureConfig): Helix['models'] {
