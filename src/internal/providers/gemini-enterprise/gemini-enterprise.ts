@@ -4,18 +4,18 @@ import { GoogleGenAI } from '@google/genai';
 import { HelixConfig } from '../../../core/index.js';
 import { Helix } from '../../../createHelix.js';
 import { sanitizeProviderConfig } from '../_shared/config.helpers.js';
-import { filesHandler } from './files/google-enterprise.files.js';
-import { parseBucketUri } from './files/google-enterprise.gcs.js';
-import { handleModels } from './google-enterprise.models.js';
-import { responsesHandler } from './responses/google-enterprise.responses.js';
+import { filesHandler } from './files/gemini-enterprise.files.js';
+import { parseBucketUri } from './files/gemini-enterprise.gcs.js';
+import { handleModels } from './gemini-enterprise.models.js';
+import { responsesHandler } from './responses/gemini-enterprise.responses.js';
 
-type GoogleEnterpriseConfig = Extract<
+type GeminiEnterpriseConfig = Extract<
   HelixConfig,
-  { provider: 'google-enterprise' }
+  { provider: 'gemini-enterprise' }
 >;
 
-export function createGoogleEnterpriseAdapter(
-  config: GoogleEnterpriseConfig,
+export function createGeminiEnterpriseAdapter(
+  config: GeminiEnterpriseConfig,
 ): Helix {
   const client = new GoogleGenAI({
     vertexai: true,

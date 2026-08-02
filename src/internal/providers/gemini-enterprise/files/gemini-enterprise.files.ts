@@ -8,8 +8,8 @@ import type {
   HelixFilePurpose,
 } from '../../../../core/types/responses/file.response.js';
 import type { Helix } from '../../../../createHelix.js';
-import { buildGsUri, parseGsUri } from './google-enterprise.gcs.js';
-import type { GcsLocation } from './google-enterprise.gcs.js';
+import { buildGsUri, parseGsUri } from './gemini-enterprise.gcs.js';
+import type { GcsLocation } from './gemini-enterprise.gcs.js';
 
 const SIZE_RESUMABLE_THRESHOLD = 5 * 1024 * 1024;
 
@@ -117,9 +117,9 @@ function requireBucket(
   if (!storage || !location) {
     throw new HelixError({
       category: 'invalid_request',
-      provider: 'google-enterprise',
+      provider: 'gemini-enterprise',
       message:
-        'helix-lib: files.* requires bucketUri to be set in HelixConfig.google-enterprise',
+        'helix-lib: files.* requires bucketUri to be set in HelixConfig.gemini-enterprise',
     });
   }
   return { storage, location };

@@ -12,11 +12,11 @@ import { createHelix } from '../src/createHelix.js';
 //   apiVersion: process.env.HELIX_AZURE_API_VERSION!,
 // };
 
-// GOOGLE
+// GEMINI
 // const config: HelixConfig = {
 //   provider: 'gemini',
-//   apiKey: process.env.HELIX_GOOGLE_API_KEY!,
-//   baseUrl: process.env.HELIX_GOOGLE_BASE_URL!,
+//   apiKey: process.env.HELIX_GEMINI_API_KEY!,
+//   baseUrl: process.env.HELIX_GEMINI_BASE_URL!,
 // };
 
 // OPENAI
@@ -25,21 +25,21 @@ import { createHelix } from '../src/createHelix.js';
 //   apiKey: process.env.HELIX_OPENAI_API_KEY!,
 // };
 
-// GOOGLE ENTERPRISE (VERTEX AI)
+// GEMINI ENTERPRISE (VERTEX AI)
 const credentials = JSON.parse(
   readFileSync(
-    process.env.HELIX_GOOGLE_ENTERPRISE_KEY_FILE ?? './key-axium.json',
+    process.env.HELIX_GEMINI_ENTERPRISE_KEY_FILE ?? './key-axium.json',
     'utf8',
   ),
 );
 
 const config: HelixConfig = {
-  provider: 'google-enterprise',
-  projectId: process.env.HELIX_GOOGLE_ENTERPRISE_PROJECT_ID!,
+  provider: 'gemini-enterprise',
+  projectId: process.env.HELIX_GEMINI_ENTERPRISE_PROJECT_ID!,
   credentials,
   // Bucket
-  location: process.env.HELIX_GOOGLE_ENTERPRISE_LOCATION!,
-  bucketUri: process.env.HELIX_GOOGLE_ENTERPRISE_BUCKET_URI!,
+  location: process.env.HELIX_GEMINI_ENTERPRISE_LOCATION!,
+  bucketUri: process.env.HELIX_GEMINI_ENTERPRISE_BUCKET_URI!,
 };
 
 const helix = createHelix(config);

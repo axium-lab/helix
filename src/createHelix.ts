@@ -15,8 +15,8 @@ import { mapOpenAIError } from './internal/providers/openai/openai.errors.js';
 import { mapAzureError } from './internal/providers/azure/azure.errors.js';
 import { mapGeminiError } from './internal/providers/gemini/gemini.errors.js';
 import { wrapError } from './internal/providers/_shared/wrap-error.js';
-import { createGoogleEnterpriseAdapter } from './internal/providers/google-enterprise/google-enterprise.js';
-import { mapGoogleEnterpriseError } from './internal/providers/google-enterprise/google-enterprise.errors.js';
+import { createGeminiEnterpriseAdapter } from './internal/providers/gemini-enterprise/gemini-enterprise.js';
+import { mapGeminiEnterpriseError } from './internal/providers/gemini-enterprise/gemini-enterprise.errors.js';
 
 export interface Helix {
   responses: {
@@ -40,7 +40,7 @@ const errorMappers = {
   openai: mapOpenAIError,
   azure: mapAzureError,
   gemini: mapGeminiError,
-  'google-enterprise': mapGoogleEnterpriseError,
+  'gemini-enterprise': mapGeminiEnterpriseError,
 } as const satisfies Record<HelixProviderKind, (err: unknown) => HelixError>;
 
 export function createHelix(config: HelixConfig): Helix {
@@ -67,7 +67,7 @@ function buildAdapter(config: HelixConfig): Helix {
       return createAzureAdapter(config);
     case 'gemini':
       return createGeminiAdapter(config);
-    case 'google-enterprise':
-      return createGoogleEnterpriseAdapter(config);
+    case 'gemini-enterprise':
+      return createGeminiEnterpriseAdapter(config);
   }
 }

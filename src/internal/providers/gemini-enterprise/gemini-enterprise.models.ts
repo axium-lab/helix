@@ -1,7 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import { HelixObject, ModelInfo } from '../../../core/index.js';
 import { Helix } from '../../../createHelix.js';
-import { mapGoogleEnterpriseError } from './google-enterprise.errors.js';
+import { mapGeminiEnterpriseError } from './gemini-enterprise.errors.js';
 
 async function list(client: GoogleGenAI): Promise<ModelInfo[]> {
   try {
@@ -16,12 +16,12 @@ async function list(client: GoogleGenAI): Promise<ModelInfo[]> {
         object: HelixObject.Model,
         created: 0,
         display_name: m.displayName,
-        owned_by: 'google-enterprise',
+        owned_by: 'gemini-enterprise',
       });
     }
     return items;
   } catch (err) {
-    throw mapGoogleEnterpriseError(err);
+    throw mapGeminiEnterpriseError(err);
   }
 }
 

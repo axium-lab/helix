@@ -90,7 +90,7 @@ async function startProxy(forwardKey: string | undefined): Promise<Proxy> {
   return { server, url: `http://127.0.0.1:${port}`, seen };
 }
 
-describe.skipIf(SKIP)("mock-server: google-enterprise", () => {
+describe.skipIf(SKIP)("mock-server: gemini-enterprise", () => {
   let valid: Proxy;
   let rejected: Proxy;
   let privateKey: string;
@@ -104,7 +104,7 @@ describe.skipIf(SKIP)("mock-server: google-enterprise", () => {
   function helix(proxy: Proxy = valid): Helix {
     process.env.GOOGLE_VERTEX_BASE_URL = proxy.url;
     return createHelix({
-      provider: "google-enterprise",
+      provider: "gemini-enterprise",
       projectId: PROJECT,
       location: LOCATION,
       credentials: {
@@ -278,13 +278,13 @@ describe.skipIf(SKIP)("mock-server: google-enterprise", () => {
 
     // ADR-0007: the untouched provider payload stays reachable under its
     // provider key, so callers never have to drop down to the SDK.
-    it("exposes the raw provider payload under metadata['google-enterprise']", async () => {
+    it("exposes the raw provider payload under metadata['gemini-enterprise']", async () => {
       const res = await helix().responses.create({
         model: MODEL,
         input: userText("raw"),
       });
 
-      const raw = res.metadata["google-enterprise"] as Record<string, unknown>;
+      const raw = res.metadata["gemini-enterprise"] as Record<string, unknown>;
       expect(raw).toBeDefined();
       expect(raw.candidates).toBeDefined();
     });
@@ -302,7 +302,7 @@ describe.skipIf(SKIP)("mock-server: google-enterprise", () => {
       for (const model of models) {
         expect(model.object).toBe(HelixObject.Model);
         expect(typeof model.id).toBe("string");
-        expect(model.owned_by).toBe("google-enterprise");
+        expect(model.owned_by).toBe("gemini-enterprise");
         expect(model.created).toBe(0);
       }
       expect(models.map((m) => m.id)).toContain(MODEL);
@@ -355,7 +355,7 @@ describe.skipIf(SKIP)("mock-server: google-enterprise", () => {
         expect(isHelixError(err)).toBe(true);
         if (!isHelixError(err)) return;
         expect(err.category).toBe("invalid_request");
-        expect(err.provider).toBe("google-enterprise");
+        expect(err.provider).toBe("gemini-enterprise");
         expect(err.message).toMatch(/bucketUri/);
       }
 
@@ -387,7 +387,7 @@ describe.skipIf(SKIP)("mock-server: google-enterprise", () => {
         if (!isHelixError(err)) return;
         expect(err.category).toBe("auth_error");
         expect(err.httpStatus).toBe(401);
-        expect(err.provider).toBe("google-enterprise");
+        expect(err.provider).toBe("gemini-enterprise");
         expect(err.meta).toMatchObject({ status: "UNAUTHENTICATED" });
       }
     });
@@ -397,13 +397,13 @@ describe.skipIf(SKIP)("mock-server: google-enterprise", () => {
     // ("contents are required") before it reaches the wire — so there is no
     // way to make the server answer 400 through the public Helix API. Worth
     // knowing: that client-side rejection currently surfaces as
-    // connection_error / 502, because mapGoogleEnterpriseError treats every
-    // non-ApiError as a network failure (google-enterprise.errors.ts:41-50).
+    // connection_error / 502, because mapGeminiEnterpriseError treats every
+    // non-ApiError as a network failure (gemini-enterprise.errors.ts:41-50).
 
     it("maps an unreachable host to connection_error", async () => {
       process.env.GOOGLE_VERTEX_BASE_URL = "http://127.0.0.1:1";
       const unreachable = createHelix({
-        provider: "google-enterprise",
+        provider: "gemini-enterprise",
         projectId: PROJECT,
         location: LOCATION,
         credentials: {

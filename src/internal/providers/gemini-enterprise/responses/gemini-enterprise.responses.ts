@@ -8,14 +8,14 @@ import type {
 } from '../../../../core/types/request.js';
 import type { HelixResponse } from '../../../../core/types/responses/llm.response.js';
 import type { Helix } from '../../../../createHelix.js';
-import type { GcsLocation } from '../files/google-enterprise.gcs.js';
-import { parseGsUri } from '../files/google-enterprise.gcs.js';
+import type { GcsLocation } from '../files/gemini-enterprise.gcs.js';
+import { parseGsUri } from '../files/gemini-enterprise.gcs.js';
 
-import { mapGoogleEnterpriseError } from '../google-enterprise.errors.js';
+import { mapGeminiEnterpriseError } from '../gemini-enterprise.errors.js';
 import {
   toGenerateContentParams,
   toHelixResponse,
-} from './google-enterprise.responses.mapper.js';
+} from './gemini-enterprise.responses.mapper.js';
 
 async function fetchFileMimeTypes(
   storage: Storage,
@@ -64,11 +64,11 @@ async function createResponse(
         ? await fetchFileMimeTypes(storage, gcsLocation, params)
         : new Map<string, string>();
 
-    const GoogleEnterpriseSDKParams = toGenerateContentParams(params, mimeMap);
-    const raw = await client.models.generateContent(GoogleEnterpriseSDKParams);
+    const GeminiEnterpriseSDKParams = toGenerateContentParams(params, mimeMap);
+    const raw = await client.models.generateContent(GeminiEnterpriseSDKParams);
     return toHelixResponse(raw, config);
   } catch (err) {
-    throw mapGoogleEnterpriseError(err);
+    throw mapGeminiEnterpriseError(err);
   }
 }
 

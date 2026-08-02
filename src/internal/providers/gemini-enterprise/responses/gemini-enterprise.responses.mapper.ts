@@ -23,7 +23,7 @@ import type { HelixConfigClean } from '../../../../core/types/config.js';
 import { HelixObject } from '../../../../core/types/helix-object.js';
 import { HelixError } from '../../../../core/index.js';
 
-// Helix → Google Enterprise SDK GenerateContentParameters.
+// Helix → Gemini Enterprise SDK GenerateContentParameters.
 export function toGenerateContentParams(
   params: ResponsesCreateParams,
   mimeMap: Map<string, string> = new Map(),
@@ -47,7 +47,7 @@ export function toGenerateContentParams(
 
     contents.push({
       role: msg.role === 'assistant' ? 'model' : 'user',
-      parts: msg.content.map((p) => toGoogleEnterprisePart(p, mimeMap)),
+      parts: msg.content.map((p) => toGeminiEnterprisePart(p, mimeMap)),
     });
   }
 
@@ -80,10 +80,10 @@ export function toGenerateContentParams(
   };
 }
 
-// Google Enterprise resolves files exclusively through GCS: upload via `files.create`,
+// Gemini Enterprise resolves files exclusively through GCS: upload via `files.create`,
 // then reference the returned `gs://` URI as `file_id`. Inline `file_data` is
 // not accepted — the file must live in the bucket.
-function toGoogleEnterprisePart(
+function toGeminiEnterprisePart(
   p: InputContentPart,
   mimeMap: Map<string, string>,
 ): Part {
@@ -92,9 +92,9 @@ function toGoogleEnterprisePart(
   if (p.file_id === undefined) {
     throw new HelixError({
       category: 'invalid_request',
-      provider: 'google-enterprise',
+      provider: 'gemini-enterprise',
       message:
-        'helix-lib: Google Enterprise requires `file_id` (a gs:// URI from files.create); inline `file_data` is not supported.',
+        'helix-lib: Gemini Enterprise requires `file_id` (a gs:// URI from files.create); inline `file_data` is not supported.',
     });
   }
 
@@ -102,9 +102,9 @@ function toGoogleEnterprisePart(
   if (!mimeType) {
     throw new HelixError({
       category: 'invalid_request',
-      provider: 'google-enterprise',
+      provider: 'gemini-enterprise',
       message:
-        'helix-lib: file_id requires bucketUri to be set in HelixConfig.google-enterprise.',
+        'helix-lib: file_id requires bucketUri to be set in HelixConfig.gemini-enterprise.',
     });
   }
 
@@ -112,7 +112,7 @@ function toGoogleEnterprisePart(
 }
 
 // Gemini uses OpenAPI 3.0 (not JSON Schema). `additionalProperties` is rejected
-// even when the request comes via Google Enterprise. Strip it to keep cross-provider
+// even when the request comes via Gemini Enterprise. Strip it to keep cross-provider
 // schemas compatible.
 function stripAdditionalProperties(schema: unknown): object {
   const serialized = JSON.stringify(schema, (key, value) =>
@@ -121,7 +121,7 @@ function stripAdditionalProperties(schema: unknown): object {
   return JSON.parse(serialized);
 }
 
-// Google Enterprise SDK GenerateContentResponse → Helix response.
+// Gemini Enterprise SDK GenerateContentResponse → Helix response.
 export function toHelixResponse(
   raw: GenerateContentResponse,
   config: HelixConfigClean,
@@ -133,7 +133,7 @@ export function toHelixResponse(
   const parts = candidate?.content?.parts ?? [];
   const text = parts.map((p) => p.text ?? '').join('');
 
-  // Google Enterprise does not always return a responseId. Fall back to an empty string
+  // Gemini Enterprise does not always return a responseId. Fall back to an empty string
   // rather than `undefined`; callers can correlate via metadata if needed.
   const id = raw.responseId ?? '';
 
