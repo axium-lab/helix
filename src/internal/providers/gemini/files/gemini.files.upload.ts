@@ -1,27 +1,27 @@
-import { GoogleAiStudioClient } from '../google-aistudio.fetch.js';
+import { GeminiClient } from '../gemini.fetch.js';
 import {
-  mapGoogleAiStudioHttpError,
-  mapGoogleAiStudioNetworkError,
-} from '../google-aistudio.errors.js';
+  mapGeminiHttpError,
+  mapGeminiNetworkError,
+} from '../gemini.errors.js';
 import type {
   GeminiFile,
   GeminiFileWrapper,
-} from './google-aistudio.files.types.js';
+} from './gemini.files.types.js';
 
 // Docu para subir archivos de Gemini:
 // https://ai.google.dev/api/files?hl=es-419
 const UPLOAD_PATH = '/upload/v1beta/files';
 
-export interface GoogleUploadParams {
+export interface GeminiUploadParams {
   file: File | Blob;
   displayName?: string;
   mimeType: string;
   bytes: number;
 }
 
-export async function googleUpload(
-  client: GoogleAiStudioClient,
-  params: GoogleUploadParams,
+export async function geminiUpload(
+  client: GeminiClient,
+  params: GeminiUploadParams,
 ): Promise<GeminiFile> {
   // Mandamos los metadatos (nombre, tamaño, mime type), Google te devuelve una URL temporal
   // a esa URL temporal le haces un POST con el archivo, y te devuelve el objeto GeminiFile creado.
@@ -32,8 +32,8 @@ export async function googleUpload(
 }
 
 async function startResumableUpload(
-  client: GoogleAiStudioClient,
-  params: GoogleUploadParams,
+  client: GeminiClient,
+  params: GeminiUploadParams,
 ): Promise<string> {
   const origin = new URL(client.baseUrl).origin;
 
@@ -58,11 +58,11 @@ async function startResumableUpload(
       body: JSON.stringify(body),
     });
   } catch (err) {
-    throw mapGoogleAiStudioNetworkError(err);
+    throw mapGeminiNetworkError(err);
   }
 
   if (!res.ok) {
-    throw mapGoogleAiStudioHttpError(res, await readErrorBody(res));
+    throw mapGeminiHttpError(res, await readErrorBody(res));
   }
 
   const uploadUrl = res.headers.get('x-goog-upload-url');
@@ -76,7 +76,7 @@ async function startResumableUpload(
 
 async function finalizeUpload(
   uploadUrl: string,
-  params: GoogleUploadParams,
+  params: GeminiUploadParams,
 ): Promise<GeminiFile> {
   let res: Response;
   try {
@@ -90,11 +90,11 @@ async function finalizeUpload(
       body: params.file,
     });
   } catch (err) {
-    throw mapGoogleAiStudioNetworkError(err);
+    throw mapGeminiNetworkError(err);
   }
 
   if (!res.ok) {
-    throw mapGoogleAiStudioHttpError(res, await readErrorBody(res));
+    throw mapGeminiHttpError(res, await readErrorBody(res));
   }
 
   const wrapper = (await res.json()) as GeminiFileWrapper;

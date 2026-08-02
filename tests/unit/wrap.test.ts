@@ -102,7 +102,7 @@ describe('wrapError — normaliza errores a HelixError', () => {
   });
 
   it('captura TypeError de acceso inseguro (caso bug google files)', async () => {
-    // Simula lo que pasaba en google-aistudio.files.ts cuando params.file es null
+    // Simula lo que pasaba en gemini.files.ts cuando params.file es null
     // y se intentaba acceder a params.file.type FUERA del try interno.
     const wrapped = wrapError(
       {

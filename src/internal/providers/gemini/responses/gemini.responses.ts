@@ -4,27 +4,27 @@ import {
 } from '../../../../core/index.js';
 import { Helix } from '../../../../createHelix.js';
 import {
-  GoogleAiStudioClient,
-  googleAiStudioFetch,
-} from '../google-aistudio.fetch.js';
-import { mapGoogleAiStudioError } from '../google-aistudio.errors.js';
-import type { GeminiGenerateContentResponse } from './google-aistudio.responses.types.js';
+  GeminiClient,
+  geminiFetch,
+} from '../gemini.fetch.js';
+import { mapGeminiError } from '../gemini.errors.js';
+import type { GeminiGenerateContentResponse } from './gemini.responses.types.js';
 import type { HelixConfigClean } from '../../../../core/types/config.js';
 
 import {
-  toGoogleBody,
+  toGeminiBody,
   toHelixResponse,
-} from './google-aistudio.responses.mapper.js';
+} from './gemini.responses.mapper.js';
 
 async function createResponse(
-  client: GoogleAiStudioClient,
+  client: GeminiClient,
   config: HelixConfigClean,
   params: ResponsesCreateParams,
 ): Promise<HelixResponse> {
   try {
-    const body = await toGoogleBody(client, params);
+    const body = await toGeminiBody(client, params);
 
-    const raw = await googleAiStudioFetch<GeminiGenerateContentResponse>(
+    const raw = await geminiFetch<GeminiGenerateContentResponse>(
       client,
       'POST',
       `/models/${encodeURIComponent(params.model)}:generateContent`,
@@ -33,12 +33,12 @@ async function createResponse(
 
     return toHelixResponse(raw, config);
   } catch (err) {
-    throw mapGoogleAiStudioError(err);
+    throw mapGeminiError(err);
   }
 }
 
 export function responsesHandler(
-  client: GoogleAiStudioClient,
+  client: GeminiClient,
   config: HelixConfigClean,
 ): Helix['responses'] {
   return {

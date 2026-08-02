@@ -209,7 +209,7 @@ describe.skipIf(SKIP)("mock-server: google-enterprise", () => {
       );
     });
 
-    // What actually separates this provider from AI Studio: project and
+    // What actually separates this provider from Gemini: project and
     // location go in the path, and getting that wrong is the classic Vertex
     // misconfiguration. Asserting on the URL the proxy saw is the only way to
     // pin it — the response body looks identical either way.
@@ -369,7 +369,7 @@ describe.skipIf(SKIP)("mock-server: google-enterprise", () => {
   // -------------------------------------------------------------------------
 
   describe("error mapping", () => {
-    // Unlike AI Studio, which reports a bad key as 400 INVALID_ARGUMENT, the
+    // Unlike Gemini, which reports a bad key as 400 INVALID_ARGUMENT, the
     // OAuth transport answers 401 UNAUTHENTICATED.
     it.each([
       ["models.list", (h: Helix) => h.models.list()],

@@ -1,15 +1,15 @@
 import {
-  mapGoogleAiStudioHttpError,
-  mapGoogleAiStudioNetworkError,
-} from './google-aistudio.errors.js';
+  mapGeminiHttpError,
+  mapGeminiNetworkError,
+} from './gemini.errors.js';
 
-export interface GoogleAiStudioClient {
+export interface GeminiClient {
   apiKey: string;
   baseUrl: string;
 }
 
-export async function googleAiStudioFetch<T>(
-  client: GoogleAiStudioClient,
+export async function geminiFetch<T>(
+  client: GeminiClient,
   method: string,
   path: string,
   body?: unknown,
@@ -27,7 +27,7 @@ export async function googleAiStudioFetch<T>(
       ...(body !== undefined && { body: JSON.stringify(body) }),
     });
   } catch (err) {
-    throw mapGoogleAiStudioNetworkError(err);
+    throw mapGeminiNetworkError(err);
   }
 
   if (!res.ok) {
@@ -40,7 +40,7 @@ export async function googleAiStudioFetch<T>(
         errorBody = text;
       }
     }
-    throw mapGoogleAiStudioHttpError(res, errorBody);
+    throw mapGeminiHttpError(res, errorBody);
   }
 
   // Gemini devuelve body vacío en DELETE — no parseamos si no hay nada.

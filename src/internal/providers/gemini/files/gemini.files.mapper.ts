@@ -6,7 +6,7 @@ import { HelixObject } from '../../../../core/types/helix-object.js';
 import type {
   GeminiFile,
   GeminiFileState,
-} from './google-aistudio.files.types.js';
+} from './gemini.files.types.js';
 
 export function toHelixFileObject(f: GeminiFile): FileObject {
   const out: FileObject = {

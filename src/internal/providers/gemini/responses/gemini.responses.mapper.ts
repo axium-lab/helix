@@ -10,8 +10,8 @@ import type {
   InputText,
   ResponsesCreateParams,
 } from '../../../../core/types/request.js';
-import type { GoogleAiStudioClient } from '../google-aistudio.fetch.js';
-import { fetchGeminiFile } from '../files/google-aistudio.files.js';
+import type { GeminiClient } from '../gemini.fetch.js';
+import { fetchGeminiFile } from '../files/gemini.files.js';
 import type {
   GeminiContent,
   GeminiFinishReason,
@@ -20,7 +20,7 @@ import type {
   GeminiGenerationConfig,
   GeminiPart,
   GeminiUsageMetadata,
-} from './google-aistudio.responses.types.js';
+} from './gemini.responses.types.js';
 import type { HelixConfigClean } from '../../../../core/types/config.js';
 
 // Ejemplo de body Gemini (referencia rápida — para usar contra el endpoint REST)
@@ -74,8 +74,8 @@ import type { HelixConfigClean } from '../../../../core/types/config.js';
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── Helix → Gemini (request) Input Body
-export async function toGoogleBody(
-  client: GoogleAiStudioClient,
+export async function toGeminiBody(
+  client: GeminiClient,
   params: ResponsesCreateParams,
 ): Promise<GeminiGenerateContentRequest> {
   const systemTexts: string[] = [];
@@ -95,7 +95,7 @@ export async function toGoogleBody(
       continue;
     }
 
-    const parts = await toGoogleParts(client, msg.content);
+    const parts = await toGeminiParts(client, msg.content);
 
     // Gemini usa "model" donde Helix (y OpenAI) usan "assistant". Si en el curl pones
     // "role": "assistant" directo, Gemini te devuelve 400 INVALID_ARGUMENT.
@@ -141,18 +141,18 @@ export async function toGoogleBody(
 // resolviendo archivos con la Files API de Gemini.
 // TODO Google
 
-async function toGoogleParts(
-  client: GoogleAiStudioClient,
+async function toGeminiParts(
+  client: GeminiClient,
   content: InputContentPart[],
 ): Promise<GeminiPart[]> {
-  return Promise.all(content.map((p) => toGooglePart(client, p)));
+  return Promise.all(content.map((p) => toGeminiPart(client, p)));
 }
 
 // Es necesaria esta transformacion
 // Helix espera {file_id: string}
 // Gemini espera {fileUri: string, mimeType: string}.
-async function toGooglePart(
-  client: GoogleAiStudioClient,
+async function toGeminiPart(
+  client: GeminiClient,
   p: InputContentPart,
 ): Promise<GeminiPart> {
   if (p.type === 'input_text') return { text: p.text };

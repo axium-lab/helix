@@ -8,7 +8,7 @@ import type { Helix } from "../../src/index.js";
  * sibling — see tests/mock-server/openai.test.ts for the rationale.
  *
  * This adapter never touches an SDK: every call is a hand-rolled fetch in
- * google-aistudio.fetch.ts. That makes real HTTP the only way to cover URL
+ * gemini.fetch.ts. That makes real HTTP the only way to cover URL
  * construction, the x-goog-api-key header and google.rpc.Status parsing —
  * none of which a vi.mock of fetch can vouch for.
  *
@@ -28,7 +28,7 @@ const MODEL = "gemini-3.6-flash";
 
 function client(apiKey: string | undefined = API_KEY): Helix {
   return createHelix({
-    provider: "google-aistudio",
+    provider: "gemini",
     apiKey,
     baseUrl: BASE_URL,
   });
@@ -40,7 +40,7 @@ function userText(text: string) {
   ];
 }
 
-describe.skipIf(SKIP)("mock-server: google-aistudio", () => {
+describe.skipIf(SKIP)("mock-server: gemini", () => {
   beforeAll(async () => {
     for (const name of [
       "HELIX_MOCK_BASE_URL",
@@ -92,7 +92,7 @@ describe.skipIf(SKIP)("mock-server: google-aistudio", () => {
     });
 
     // The mock echoes the last user turn, so the reply is really an assertion
-    // on the request: proof the prompt survived toGoogleBody() and arrived as
+    // on the request: proof the prompt survived toGeminiBody() and arrived as
     // a Gemini `contents` array rather than OpenAI-shaped messages.
     it("echoes the prompt back, proving the request serialized correctly", async () => {
       const res = await client().responses.create({
@@ -152,13 +152,13 @@ describe.skipIf(SKIP)("mock-server: google-aistudio", () => {
 
     // ADR-0007: the untouched provider payload stays reachable under its
     // provider key, so callers never have to drop down to the raw API.
-    it("exposes the raw provider payload under metadata['google-aistudio']", async () => {
+    it("exposes the raw provider payload under metadata['gemini']", async () => {
       const res = await client().responses.create({
         model: MODEL,
         input: userText("raw"),
       });
 
-      const raw = res.metadata["google-aistudio"] as Record<string, unknown>;
+      const raw = res.metadata["gemini"] as Record<string, unknown>;
       expect(raw).toBeDefined();
       expect(raw.candidates).toBeDefined();
       expect(raw.usageMetadata).toBeDefined();
@@ -182,7 +182,7 @@ describe.skipIf(SKIP)("mock-server: google-aistudio", () => {
       for (const model of models) {
         expect(model.object).toBe(HelixObject.Model);
         expect(typeof model.id).toBe("string");
-        expect(model.owned_by).toBe("google-aistudio");
+        expect(model.owned_by).toBe("gemini");
         // Gemini's listing carries no creation date, so the adapter zeroes it
         // rather than inventing one.
         expect(model.created).toBe(0);
@@ -250,7 +250,7 @@ describe.skipIf(SKIP)("mock-server: google-aistudio", () => {
     });
 
     // Reaching the server needs `${origin}/upload/v1beta/files`, built from
-    // the base URL's origin alone (google-aistudio.files.upload.ts:38-40).
+    // the base URL's origin alone (gemini.files.upload.ts:38-40).
     // That drops any path prefix, so the request lands on /upload/v1beta/files
     // instead of /gemini/upload/v1beta/files and the mock answers
     // "Unknown request URL". The same happens against any gateway that mounts
@@ -292,7 +292,7 @@ describe.skipIf(SKIP)("mock-server: google-aistudio", () => {
   describe("error mapping", () => {
     // The one that most needs real HTTP: Google rejects a bad key with 400
     // INVALID_ARGUMENT, not 401. Only the message says it is an auth problem,
-    // and categorize() special-cases it (google-aistudio.errors.ts:73-76).
+    // and categorize() special-cases it (gemini.errors.ts:73-76).
     it.each([
       ["models.list", (h: Helix) => h.models.list()],
       ["files.list", (h: Helix) => h.files.list()],
@@ -313,7 +313,7 @@ describe.skipIf(SKIP)("mock-server: google-aistudio", () => {
         expect(err.category).toBe("auth_error");
         // Not 401 — this is the whole point of the special case.
         expect(err.httpStatus).toBe(400);
-        expect(err.provider).toBe("google-aistudio");
+        expect(err.provider).toBe("gemini");
         expect(err.meta).toMatchObject({ status: "INVALID_ARGUMENT" });
       }
     });
@@ -335,7 +335,7 @@ describe.skipIf(SKIP)("mock-server: google-aistudio", () => {
 
     it("maps an unreachable host to connection_error", async () => {
       const unreachable = createHelix({
-        provider: "google-aistudio",
+        provider: "gemini",
         apiKey: API_KEY,
         baseUrl: "http://127.0.0.1:1/v1beta",
       });

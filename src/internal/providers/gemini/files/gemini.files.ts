@@ -7,20 +7,20 @@ import type {
 import {
   normalizeFileName,
   toHelixFileObject,
-} from './google-aistudio.files.mapper.js';
+} from './gemini.files.mapper.js';
 import type {
   GeminiFile,
   GeminiListFilesResponse,
-} from './google-aistudio.files.types.js';
-import { googleUpload } from './google-aistudio.files.upload.js';
+} from './gemini.files.types.js';
+import { geminiUpload } from './gemini.files.upload.js';
 import {
-  GoogleAiStudioClient,
-  googleAiStudioFetch,
-} from '../google-aistudio.fetch.js';
-import { mapGoogleAiStudioError } from '../google-aistudio.errors.js';
+  GeminiClient,
+  geminiFetch,
+} from '../gemini.fetch.js';
+import { mapGeminiError } from '../gemini.errors.js';
 
 async function createFile(
-  client: GoogleAiStudioClient,
+  client: GeminiClient,
   params: FilesCreateParams,
 ): Promise<FileObject> {
   // Gemini no soporta `purpose` ni `expires_after` (retención fija de 48 hs).
@@ -29,7 +29,7 @@ async function createFile(
   const mimeType = params.file.type || 'application/octet-stream';
 
   try {
-    const uploaded = await googleUpload(client, {
+    const uploaded = await geminiUpload(client, {
       file: params.file,
       displayName,
       mimeType,
@@ -38,15 +38,15 @@ async function createFile(
 
     return toHelixFileObject(uploaded);
   } catch (err) {
-    throw mapGoogleAiStudioError(err);
+    throw mapGeminiError(err);
   }
 }
 
 export async function fetchGeminiFile(
-  client: GoogleAiStudioClient,
+  client: GeminiClient,
   id: string,
 ): Promise<GeminiFile> {
-  return googleAiStudioFetch<GeminiFile>(
+  return geminiFetch<GeminiFile>(
     client,
     'GET',
     `/${normalizeFileName(id)}`,
@@ -54,47 +54,47 @@ export async function fetchGeminiFile(
 }
 
 async function getFile(
-  client: GoogleAiStudioClient,
+  client: GeminiClient,
   id: string,
 ): Promise<FileObject> {
   try {
     const raw = await fetchGeminiFile(client, id);
     return toHelixFileObject(raw);
   } catch (err) {
-    throw mapGoogleAiStudioError(err);
+    throw mapGeminiError(err);
   }
 }
 
-async function listFiles(client: GoogleAiStudioClient): Promise<FileObject[]> {
+async function listFiles(client: GeminiClient): Promise<FileObject[]> {
   try {
-    const raw = await googleAiStudioFetch<GeminiListFilesResponse>(
+    const raw = await geminiFetch<GeminiListFilesResponse>(
       client,
       'GET',
       '/files',
     );
     return (raw.files ?? []).map(toHelixFileObject);
   } catch (err) {
-    throw mapGoogleAiStudioError(err);
+    throw mapGeminiError(err);
   }
 }
 
 async function deleteFile(
-  client: GoogleAiStudioClient,
+  client: GeminiClient,
   id: string,
 ): Promise<{ id: string; deleted: true }> {
   try {
-    await googleAiStudioFetch<void>(
+    await geminiFetch<void>(
       client,
       'DELETE',
       `/${normalizeFileName(id)}`,
     );
     return { id, deleted: true as const };
   } catch (err) {
-    throw mapGoogleAiStudioError(err);
+    throw mapGeminiError(err);
   }
 }
 
-export function filesHandler(client: GoogleAiStudioClient): Helix['files'] {
+export function filesHandler(client: GeminiClient): Helix['files'] {
   return {
     create: (params) => createFile(client, params),
     get: (id) => getFile(client, id),

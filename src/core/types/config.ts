@@ -1,7 +1,7 @@
 export type HelixProviderKind =
   | 'openai'
   | 'azure'
-  | 'google-aistudio'
+  | 'gemini'
   | 'google-enterprise';
 
 // Service Account credentials for Google Cloud (Google Enterprise).
@@ -18,7 +18,7 @@ export interface GoogleEnterpriseServiceAccountCredentials {
 type HelixConfigBase =
   | { provider: 'openai'; baseUrl?: string }
   | { provider: 'azure'; baseUrl: string; apiVersion: string }
-  | { provider: 'google-aistudio'; baseUrl?: string }
+  | { provider: 'gemini'; baseUrl?: string }
   | {
       provider: 'google-enterprise';
       projectId: string;

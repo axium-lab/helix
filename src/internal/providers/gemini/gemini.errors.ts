@@ -4,7 +4,7 @@ import {
   type HelixErrorCategory,
 } from '../../../core/errors/helix-error.js';
 
-const PROVIDER = 'google-aistudio' as const;
+const PROVIDER = 'gemini' as const;
 
 // Docu Google: https://ai.google.dev/gemini-api/docs/troubleshooting?hl=es-419
 // Definicion de errores de todas las APis de google https://google.aip.dev/193
@@ -15,7 +15,7 @@ interface GoogleErrorObject {
   details?: unknown;
 }
 
-export function mapGoogleAiStudioHttpError(
+export function mapGeminiHttpError(
   res: Response,
   body: unknown,
 ): HelixError {
@@ -39,7 +39,7 @@ export function mapGoogleAiStudioHttpError(
   });
 }
 
-export function mapGoogleAiStudioNetworkError(err: unknown): HelixError {
+export function mapGeminiNetworkError(err: unknown): HelixError {
   if (err instanceof Error) {
     const category: HelixErrorCategory =
       err.name === 'AbortError' ? 'timeout' : 'connection_error';
@@ -58,8 +58,8 @@ export function mapGoogleAiStudioNetworkError(err: unknown): HelixError {
   });
 }
 
-export function mapGoogleAiStudioError(err: unknown): HelixError {
-  return isHelixError(err) ? err : mapGoogleAiStudioNetworkError(err);
+export function mapGeminiError(err: unknown): HelixError {
+  return isHelixError(err) ? err : mapGeminiNetworkError(err);
 }
 
 // Docu Gemini: https://ai.google.dev/gemini-api/docs/troubleshooting?hl=es-419

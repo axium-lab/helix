@@ -14,7 +14,7 @@ import { createHelix } from '../src/createHelix.js';
 
 // GOOGLE
 // const config: HelixConfig = {
-//   provider: 'google-aistudio',
+//   provider: 'gemini',
 //   apiKey: process.env.HELIX_GOOGLE_API_KEY!,
 //   baseUrl: process.env.HELIX_GOOGLE_BASE_URL!,
 // };

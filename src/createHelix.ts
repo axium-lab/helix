@@ -10,10 +10,10 @@ import { HelixError } from './core/errors/helix-error.js';
 
 import { createOpenAIAdapter } from './internal/providers/openai/openai.js';
 import { createAzureAdapter } from './internal/providers/azure/azure.js';
-import { createGoogleAiStudioAdapter } from './internal/providers/google-aistudio/google-aistudio.js';
+import { createGeminiAdapter } from './internal/providers/gemini/gemini.js';
 import { mapOpenAIError } from './internal/providers/openai/openai.errors.js';
 import { mapAzureError } from './internal/providers/azure/azure.errors.js';
-import { mapGoogleAiStudioError } from './internal/providers/google-aistudio/google-aistudio.errors.js';
+import { mapGeminiError } from './internal/providers/gemini/gemini.errors.js';
 import { wrapError } from './internal/providers/_shared/wrap-error.js';
 import { createGoogleEnterpriseAdapter } from './internal/providers/google-enterprise/google-enterprise.js';
 import { mapGoogleEnterpriseError } from './internal/providers/google-enterprise/google-enterprise.errors.js';
@@ -39,7 +39,7 @@ export interface Helix {
 const errorMappers = {
   openai: mapOpenAIError,
   azure: mapAzureError,
-  'google-aistudio': mapGoogleAiStudioError,
+  gemini: mapGeminiError,
   'google-enterprise': mapGoogleEnterpriseError,
 } as const satisfies Record<HelixProviderKind, (err: unknown) => HelixError>;
 
@@ -65,8 +65,8 @@ function buildAdapter(config: HelixConfig): Helix {
       return createOpenAIAdapter(config);
     case 'azure':
       return createAzureAdapter(config);
-    case 'google-aistudio':
-      return createGoogleAiStudioAdapter(config);
+    case 'gemini':
+      return createGeminiAdapter(config);
     case 'google-enterprise':
       return createGoogleEnterpriseAdapter(config);
   }

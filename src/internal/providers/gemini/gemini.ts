@@ -1,17 +1,17 @@
 import type { HelixConfig } from '../../../core/types/config.js';
 import type { Helix } from '../../../createHelix.js';
-import { modelsHandler } from './models/google-aistudio.models.js';
-import type { GoogleAiStudioClient } from './google-aistudio.fetch.js';
-import { responsesHandler } from './responses/google-aistudio.responses.js';
-import { filesHandler } from './files/google-aistudio.files.js';
+import { modelsHandler } from './models/gemini.models.js';
+import type { GeminiClient } from './gemini.fetch.js';
+import { responsesHandler } from './responses/gemini.responses.js';
+import { filesHandler } from './files/gemini.files.js';
 import { sanitizeProviderConfig } from '../_shared/config.helpers.js';
 
-type GoogleConfig = Extract<HelixConfig, { provider: 'google-aistudio' }>;
+type GeminiConfig = Extract<HelixConfig, { provider: 'gemini' }>;
 
 const DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
 
-export function createGoogleAiStudioAdapter(config: GoogleConfig): Helix {
-  const client: GoogleAiStudioClient = {
+export function createGeminiAdapter(config: GeminiConfig): Helix {
+  const client: GeminiClient = {
     apiKey: config.apiKey,
     baseUrl: (config.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, ''),
   };
