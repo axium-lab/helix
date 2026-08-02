@@ -3,6 +3,10 @@ node_modules/
 *.log
 .env
 .env.*
+# Exception: .env.test carries only public mock endpoints and throwaway keys,
+# so a fresh clone can run `npm test` with no setup. Secrets go in
+# .env.test.local, which the pattern above still ignores.
+!.env.test
 key-*.json
 *-credentials.json
 coverage/

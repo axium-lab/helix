@@ -11,23 +11,22 @@ import type { Helix } from "../../src/index.js";
  * serialization, multipart uploads, SDK response parsing — while staying
  * deterministic enough to run on every PR.
  *
- * Point HELIX_MOCK_BASE_URL at a local container to run it offline:
+ * Endpoint and keys come from .env.test (committed, no secrets), which
+ * vitest.config.ts loads via vite's loadEnv. Override any of them in
+ * .env.test.local — e.g. to point at a local container instead:
  *   docker run --rm -p 3000:3000 ghcr.io/axium-lab/llm-mock
- *   HELIX_MOCK_BASE_URL=http://localhost:3000/openai/v1 npm run test:mock
  */
 
-const BASE_URL =
-  process.env.HELIX_MOCK_BASE_URL ?? "https://api.llm-mock.dev/openai/v1";
-const API_KEY = process.env.HELIX_MOCK_API_KEY ?? "sk-mock-key-01";
-// Documented by llm-mock as the canonical rejected key.
-const INVALID_KEY = "sk-mock-invalid";
+const BASE_URL = process.env.HELIX_MOCK_BASE_URL;
+const API_KEY = process.env.HELIX_MOCK_API_KEY;
+const INVALID_KEY = process.env.HELIX_MOCK_INVALID_API_KEY;
 // Escape hatch for working offline. CI must NOT set it: a missing mock server
 // should fail the build, not silently skip the whole suite.
 const SKIP = process.env.HELIX_MOCK_SKIP === "1";
 
 const MODEL = "gpt-4o-mini";
 
-function client(apiKey: string = API_KEY): Helix {
+function client(apiKey: string | undefined = API_KEY): Helix {
   return createHelix({ provider: "openai", apiKey, baseUrl: BASE_URL });
 }
 
@@ -39,6 +38,21 @@ function userText(text: string) {
 
 describe.skipIf(SKIP)("mock-server: openai", () => {
   beforeAll(async () => {
+    // Fail on the config before failing on the network: an empty variable
+    // would otherwise surface as an opaque fetch error.
+    for (const name of [
+      "HELIX_MOCK_BASE_URL",
+      "HELIX_MOCK_API_KEY",
+      "HELIX_MOCK_INVALID_API_KEY",
+    ]) {
+      if (!process.env[name]) {
+        throw new Error(
+          `${name} is not set. It ships in .env.test — make sure the file exists, ` +
+            `or override it in .env.test.local.`,
+        );
+      }
+    }
+
     const health = new URL("/health", BASE_URL).toString();
     let res: Response;
     try {
