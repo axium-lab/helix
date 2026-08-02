@@ -17,7 +17,11 @@ import type { Helix } from "../../src/index.js";
  *   docker run --rm -p 3000:3000 ghcr.io/axium-lab/llm-mock
  */
 
-const BASE_URL = process.env.HELIX_MOCK_BASE_URL;
+// HELIX_MOCK_BASE_URL is the server root. llm-mock serves one wire format per
+// prefix (/openai/v1, /azure, /anthropic, …), so the dialect belongs to the
+// suite that exercises it, not to the shared environment variable.
+const MOCK_ROOT = process.env.HELIX_MOCK_BASE_URL?.replace(/\/$/, "");
+const BASE_URL = MOCK_ROOT ? `${MOCK_ROOT}/openai/v1` : undefined;
 const API_KEY = process.env.HELIX_MOCK_API_KEY;
 const INVALID_KEY = process.env.HELIX_MOCK_INVALID_API_KEY;
 // Escape hatch for working offline. CI must NOT set it: a missing mock server
@@ -53,7 +57,7 @@ describe.skipIf(SKIP)("mock-server: openai", () => {
       }
     }
 
-    const health = new URL("/health", BASE_URL).toString();
+    const health = `${MOCK_ROOT}/health`;
     let res: Response;
     try {
       res = await fetch(health, { signal: AbortSignal.timeout(10_000) });
