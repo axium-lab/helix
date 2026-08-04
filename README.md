@@ -72,6 +72,35 @@ dos casos de uso — normalmente la traducción, vía campos que desaparecen sin
 avisar.
 
 
+## Alcance
+
+**Tres dialectos**, cada uno en ambas direcciones — esto es lo que habilita todas
+las combinaciones de traducción:
+
+| Dialecto | Estado en la v0.1 |
+|---|---|
+| `openai` | outbound hecho, inbound no |
+| `gemini` | outbound hecho, inbound no |
+| **`anthropic`** | **no existía — nuevo en el refactor** |
+
+Anthropic es soporte de primera clase, no un añadido posterior: es el tercer
+dialecto y su papel es **demostrar que el diseño admite un formato nuevo sin
+tocar `core/`**. Un IR validado solo contra dos formatos no está validado.
+
+**Endpoints** (transports), sobre esos tres dialectos:
+
+| Transport | Habla dialecto |
+|---|---|
+| `openai` | `openai` |
+| `azure` | `openai` |
+| `openai-compatible` (groq, ollama, openrouter…) | `openai` |
+| `gemini` | `gemini` |
+| `vertex` | `gemini` |
+| `anthropic` | `anthropic` |
+
+Pendiente de decidir si Anthropic vía Bedrock y vía Vertex entran en v1: son
+transports nuevos sobre el dialecto `anthropic`, no dialectos nuevos.
+
 ## Orden de trabajo
 
 1. **IR ampliado** (params completos, tool calling, eventos de streaming) — es la
@@ -79,6 +108,34 @@ avisar.
 2. Separar los ejes dialecto/transporte y montar `transports/`.
 3. Cerrar los dialectos en ambas direcciones (`decodeRequest` + `encodeResponse`),
    que es lo que desbloquea a Axium.
+
+## Mocking y tests
+
+Los tests van contra **[llm-mock](https://github.com/axium-lab/llm-mock)**, el
+mock server del equipo, ya desplegado y accesible sin credenciales:
+
+```
+https://api.llm-mock.dev/openai/v1
+```
+
+Encaja directamente como `baseUrl` de un transport, así que la suite corre sin
+claves y sin coste:
+
+```ts
+new OpenAICompatibleTransport({ baseUrl: 'https://api.llm-mock.dev/openai/v1' })
+```
+
+El prefijo `/openai/` sugiere un endpoint por dialecto; **confirmar las rutas de
+`anthropic` y `gemini`** antes de escribir la suite, porque de eso depende poder
+testear los tres dialectos contra el mismo servicio.
+
+Tres niveles, como en la v0.1:
+
+- **unit** — dialectos contra fixtures en disco. Sin red. Es donde vive el grueso
+  de los tests, porque los dialectos son funciones puras.
+- **mock** — contra llm-mock por HTTP real. Valida transports y el ensamblaje.
+- **integration** — contra proveedores reales, se auto-salta si faltan las
+  credenciales.
 
 ## Por qué `old_code/` no se borra
 
