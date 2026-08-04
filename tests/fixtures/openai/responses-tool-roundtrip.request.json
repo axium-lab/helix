@@ -1,0 +1,38 @@
+{
+  "model": "gpt-4o-mini",
+  "input": [
+    {
+      "role": "user",
+      "content": [{ "type": "input_text", "text": "What's the weather in Paris?" }]
+    },
+    {
+      "type": "function_call",
+      "call_id": "call_9RkT2mQ1",
+      "name": "get_weather",
+      "arguments": "{\"city\":\"Paris\",\"unit\":\"celsius\"}"
+    },
+    {
+      "type": "function_call_output",
+      "call_id": "call_9RkT2mQ1",
+      "output": "{\"temp\":18,\"conditions\":\"cloudy\"}"
+    }
+  ],
+  "tools": [
+    {
+      "type": "function",
+      "name": "get_weather",
+      "description": "Get the current weather for a city.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "city": { "type": "string", "description": "City name" },
+          "unit": { "type": "string", "enum": ["celsius", "fahrenheit"] }
+        },
+        "required": ["city"],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "tool_choice": "auto",
+  "parallel_tool_calls": true
+}
