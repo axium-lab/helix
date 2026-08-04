@@ -8,7 +8,8 @@
  * These types are the irreversible decision of the project: every dialect and
  * every consumer hangs off them.
  *
- * Grows one phase at a time. Still to land: `errors.ts`.
+ * Complete for text generation. `file.ts` and `model.ts` land with the resource
+ * phase.
  */
 
 export { HelixObject } from './object.js';
@@ -64,4 +65,15 @@ export type {
   ContentStopEvent,
   ResponseDeltaEvent,
   ResponseDoneEvent,
+  ErrorEvent,
 } from './events.js';
+
+export { HelixError, isHelixError, defaultStatusFor } from './errors.js';
+export type { HelixErrorCategory, HelixErrorInit } from './errors.js';
+
+export type {
+  HelixWarning,
+  HelixWarningCode,
+  EncodeOptions,
+  EncodedRequest,
+} from './warnings.js';

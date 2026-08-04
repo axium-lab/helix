@@ -23,6 +23,7 @@
 
 import type { HelixResponse, HelixUsage, OutputContentPart } from './response.js';
 import type { HelixFinishReason } from './response.js';
+import type { HelixError } from './errors.js';
 
 /**
  * An incremental piece of content.
@@ -111,17 +112,28 @@ export interface ResponseDoneEvent {
 }
 
 /**
- * Note: there is no error event yet. It needs `HelixError`, which lands with
- * `errors.ts`, and inventing a placeholder shape now would mean changing a
- * public union later.
+ * The stream failed partway through.
+ *
+ * An event rather than a thrown exception, because by the time it happens the
+ * consumer is already inside a `for await` and may have rendered half an answer.
+ * Throwing would discard the context of how far it got; an event lets the
+ * consumer decide.
+ *
+ * Terminal: no further events follow, and `response.done` will not arrive.
  */
+export interface ErrorEvent {
+  type: 'error';
+  error: HelixError;
+}
+
 export type HelixEvent =
   | ResponseStartEvent
   | ContentStartEvent
   | ContentDeltaEvent
   | ContentStopEvent
   | ResponseDeltaEvent
-  | ResponseDoneEvent;
+  | ResponseDoneEvent
+  | ErrorEvent;
 
 /** The event kinds, for exhaustiveness checks and logging. */
 export type HelixEventType = HelixEvent['type'];
