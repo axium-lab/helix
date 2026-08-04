@@ -23,9 +23,16 @@ import type {
   InputToolCall,
   InputToolResult,
 } from '../../core/index.js';
-import type { ChatRequestBody, ChatMessage, ChatToolCall } from './wire.types.ts';
-
-const PROVIDER = 'openai';
+import type { ChatRequestBody, ChatMessage, ChatToolCall } from './wire.types.js';
+import {
+  PROVIDER,
+  createWarner,
+  findToolCallName,
+  flattenText,
+  parseMaybeJson,
+  requireModel,
+  requireObjectBody,
+} from './shared.js';
 
 /* ────────────────────────────── decode ────────────────────────────── */
 
@@ -35,23 +42,10 @@ export interface DecodedChatBody {
 }
 
 export function decodeChatBody(body: unknown): DecodedChatBody {
-  if (typeof body !== 'object' || body === null) {
-    throw new HelixError({
-      category: 'invalid_request',
-      message: 'Request body must be a JSON object.',
-      provider: PROVIDER,
-    });
-  }
+  const raw = requireObjectBody(body);
+  const model = requireModel(raw);
+  const b = raw as ChatRequestBody & Record<string, unknown>;
 
-  const b = body as ChatRequestBody & Record<string, unknown>;
-
-  if (typeof b.model !== 'string' || b.model === '') {
-    throw new HelixError({
-      category: 'invalid_request',
-      message: "Missing required parameter: 'model'.",
-      provider: PROVIDER,
-    });
-  }
   if (!Array.isArray(b.messages)) {
     throw new HelixError({
       category: 'invalid_request',
@@ -62,7 +56,7 @@ export function decodeChatBody(body: unknown): DecodedChatBody {
 
   const { instructions, input } = splitMessages(b.messages);
 
-  const request: HelixRequest = { model: b.model, input };
+  const request: HelixRequest = { model, input };
 
   if (instructions !== undefined) request.instructions = instructions;
 
@@ -240,18 +234,6 @@ function decodeToolCall(call: ChatToolCall): InputToolCall | null {
   };
 }
 
-function findToolCallName(
-  messages: InputMessage[],
-  toolCallId: string,
-): string | undefined {
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    for (const part of messages[i]?.content ?? []) {
-      if (part.type === 'tool_call' && part.id === toolCallId) return part.name;
-    }
-  }
-  return undefined;
-}
-
 function decodeTools(tools: unknown): HelixTool[] | undefined {
   if (!Array.isArray(tools) || tools.length === 0) return undefined;
 
@@ -353,36 +335,6 @@ function collectPassthrough(
   return found ? extra : undefined;
 }
 
-function flattenText(content: unknown): string {
-  if (typeof content === 'string') return content;
-  if (!Array.isArray(content)) return '';
-
-  return content
-    .map((p) => {
-      if (typeof p === 'string') return p;
-      if (typeof p === 'object' && p !== null) {
-        const part = p as Record<string, unknown>;
-        if (typeof part.text === 'string') return part.text;
-      }
-      return '';
-    })
-    .join('');
-}
-
-/**
- * Tool payloads arrive as strings on this surface but as objects on Gemini, and
- * the IR keeps whichever is truer. A string that happens to be JSON is parsed so
- * the value is usable by any dialect; anything else stays a string.
- */
-function parseMaybeJson(text: string): unknown {
-  if (text === '') return '';
-  try {
-    return JSON.parse(text);
-  } catch {
-    return text;
-  }
-}
-
 /* ────────────────────────────── encode ────────────────────────────── */
 
 export interface EncodedChatBody {
@@ -395,21 +347,7 @@ export function encodeChatBody(
   stream: boolean,
   opts?: EncodeOptions,
 ): EncodedChatBody {
-  const warnings: HelixWarning[] = [];
-  const onUnsupported = opts?.onUnsupported ?? 'warn';
-
-  const warn = (code: HelixWarning['code'], message: string, param: string) => {
-    if (onUnsupported === 'ignore') return;
-    if (onUnsupported === 'throw') {
-      throw new HelixError({
-        category: 'invalid_request',
-        message,
-        provider: PROVIDER,
-        meta: { param },
-      });
-    }
-    warnings.push({ code, message, param });
-  };
+  const { warn, warnings } = createWarner(opts);
 
   const body: Record<string, unknown> = {
     model: request.model,
