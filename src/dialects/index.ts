@@ -8,18 +8,21 @@
 
 import type { Dialect } from './dialect.js';
 import { openaiDialect } from './openai/index.js';
+import { geminiDialect } from './gemini/index.js';
 
 export type { Dialect } from './dialect.js';
 export { openaiDialect } from './openai/index.js';
+export { geminiDialect } from './gemini/index.js';
 
 /**
  * The registry.
  *
- * Typed as a partial record while `anthropic` and `gemini` are still being
- * written — better a compiler error at the access site than a `dialects.gemini`
- * that types fine and is `undefined` at runtime. It becomes a complete
- * `Record<DialectName, Dialect>` once all three exist.
+ * Still a partial record while `anthropic` is being written — better a compiler
+ * error at the access site than a `dialects.anthropic` that types fine and is
+ * `undefined` at runtime. It becomes a complete `Record<DialectName, Dialect>`
+ * once the third one exists.
  */
 export const dialects = {
   openai: openaiDialect,
+  gemini: geminiDialect,
 } satisfies Partial<Record<Dialect['name'], Dialect>>;
