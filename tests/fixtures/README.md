@@ -1,0 +1,75 @@
+# Fixtures
+
+Wire payloads used by the unit suite. Dialects are pure functions, so these files
+are the entire input surface: no network, no credentials, no mocking.
+
+Same filenames across every dialect folder, on purpose — that is what makes the
+cross-dialect test table-driven (`from × to × case`).
+
+## Provenance
+
+| File | Source |
+|---|---|
+| `simple.request.json` | hand-written (it is our input) |
+| `simple.response.json` | **captured** from llm-mock |
+| `models-list.response.json` | **captured** from llm-mock |
+| `auth-error.response.json` | **captured** from llm-mock (401 with `sk-mock-invalid`) |
+| `tool-roundtrip.*` | hand-written to spec — llm-mock does not emit tool calls |
+| `truncated.response.json` | hand-written to spec — llm-mock ignores `max_tokens` |
+| `refusal.response.json` | hand-written to spec |
+| `rate-limit.error.json` | hand-written to spec |
+
+llm-mock `0.7.0` is an echo server with real auth validation. It faithfully
+reproduces each dialect's success shape and each dialect's native auth-error
+shape, but it ignores `tools`, ignores `max_tokens`, accepts any model id, and
+exposes no scenario triggers (tried: `x-mock-status`, `x-mock-scenario`,
+`x-llm-mock-status` headers and in-prompt markers).
+
+**The hand-written files are unverified against a real provider.** Confirm them
+against OpenAI and Gemini before treating a failing cross-dialect test as a bug in
+our code.
+
+## The eight asymmetries these fixtures encode
+
+This is the actual requirements list for the IR. Every line is a place where a
+naive design breaks.
+
+1. **Tool results have no id on Gemini.** OpenAI replies with a `tool` role message
+   carrying `tool_call_id`; Gemini uses a `user` role part with `functionResponse`
+   and correlates **by function name only**. Round-tripping OpenAI → Gemini →
+   OpenAI must therefore preserve the id somewhere, or it is lost.
+2. **Arguments are a JSON string on OpenAI, an object on Gemini.**
+   `"arguments": "{\"city\":\"Paris\"}"` vs `"args": { "city": "Paris" }`. Parsing
+   and re-serialising is lossy on key order and on numeric formatting.
+3. **Tool calls do not change `finishReason` on Gemini.** OpenAI sets
+   `finish_reason: "tool_calls"`; Gemini keeps `finishReason: "STOP"`. Tool use has
+   to be detected by inspecting the parts, never by reading the finish reason.
+4. **Refusal is a field on OpenAI, a finish reason on Gemini.** OpenAI returns a
+   textual `message.refusal` with `finish_reason: "stop"`; Gemini returns
+   `finishReason: "SAFETY"`, **no content at all**, and `safetyRatings`. An IR that
+   assumes refusals carry text cannot represent Gemini's.
+5. **The assistant role is named differently.** `assistant` vs `model`.
+6. **System prompts live in different places.** A `system` role message inside
+   `messages` vs a `systemInstruction` object beside `contents`.
+7. **The model travels in a different layer.** `body.model` vs the URI path
+   (`/v1beta/models/{model}:generateContent`). This is why `encodeRequest` must
+   return a whole `WireRequest`, not just a body.
+8. **Usage fields differ in name and in shape.** `prompt_tokens` /
+   `completion_tokens` / `total_tokens` vs `promptTokenCount` /
+   `candidatesTokenCount` / `totalTokenCount`, plus Gemini's per-modality
+   breakdown arrays.
+
+Also worth noting: truncation is `"length"` on OpenAI and `"MAX_TOKENS"` on Gemini,
+and Gemini's refusal fixture has a candidate with **no `content` key whatsoever** —
+which is what `noUncheckedIndexedAccess` is in the tsconfig to catch.
+
+## Regenerating the captured files
+
+```bash
+K=sk-mock-key-01
+curl -s https://api.llm-mock.dev/openai/v1/chat/completions \
+  -H "Authorization: Bearer $K" -H 'Content-Type: application/json' \
+  -d @tests/fixtures/openai/simple.request.json | python3 -m json.tool --indent 2
+```
+
+Endpoints and auth per dialect are documented in [`.env.test`](../../.env.test).

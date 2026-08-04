@@ -1,0 +1,21 @@
+{
+  "candidates": [
+    {
+      "content": {
+        "role": "model",
+        "parts": [{ "text": "The sea has always been" }]
+      },
+      "finishReason": "MAX_TOKENS",
+      "index": 0
+    }
+  ],
+  "usageMetadata": {
+    "promptTokenCount": 12,
+    "candidatesTokenCount": 5,
+    "totalTokenCount": 17,
+    "promptTokensDetails": [{ "modality": "TEXT", "tokenCount": 12 }],
+    "candidatesTokensDetails": [{ "modality": "TEXT", "tokenCount": 5 }]
+  },
+  "modelVersion": "gemini-3.6-flash",
+  "responseId": "1d47ba90fe2c8351"
+}

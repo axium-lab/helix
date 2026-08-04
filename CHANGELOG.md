@@ -17,8 +17,9 @@ public surface.
 ### Added
 
 - **Project scaffolding** — `package.json` (ESM + CJS, subpath exports for
-  `./core`, `./dialects`, `./transports`), `tsconfig.json`, `tsup.config.ts`,
-  `vitest.config.ts`.
+  `./core`, `./dialects`, `./transports`), `tsconfig.json`, `vitest.config.ts`.
+  The bundler is deliberately not wired up yet: there is nothing to build until
+  `src/` exists.
 - **Zero runtime dependencies.** Provider SDKs (`openai`, `@anthropic-ai/sdk`,
   `@google/genai`) are devDependencies used through `import type` only, to type
   foreign wire formats without shipping them. Enforced by `verbatimModuleSyntax`.

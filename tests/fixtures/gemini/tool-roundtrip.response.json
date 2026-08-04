@@ -1,0 +1,28 @@
+{
+  "candidates": [
+    {
+      "content": {
+        "role": "model",
+        "parts": [
+          {
+            "functionCall": {
+              "name": "get_weather",
+              "args": { "city": "Paris", "unit": "celsius" }
+            }
+          }
+        ]
+      },
+      "finishReason": "STOP",
+      "index": 0
+    }
+  ],
+  "usageMetadata": {
+    "promptTokenCount": 78,
+    "candidatesTokenCount": 19,
+    "totalTokenCount": 97,
+    "promptTokensDetails": [{ "modality": "TEXT", "tokenCount": 78 }],
+    "candidatesTokensDetails": [{ "modality": "TEXT", "tokenCount": 19 }]
+  },
+  "modelVersion": "gemini-3.6-flash",
+  "responseId": "8f21c04ab7395d6e"
+}

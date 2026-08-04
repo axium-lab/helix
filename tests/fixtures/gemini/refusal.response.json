@@ -1,0 +1,28 @@
+{
+  "candidates": [
+    {
+      "finishReason": "SAFETY",
+      "index": 0,
+      "safetyRatings": [
+        {
+          "category": "HARM_CATEGORY_DANGEROUS_CONTENT",
+          "probability": "HIGH",
+          "blocked": true
+        },
+        { "category": "HARM_CATEGORY_HARASSMENT", "probability": "NEGLIGIBLE" }
+      ]
+    }
+  ],
+  "promptFeedback": {
+    "safetyRatings": [
+      { "category": "HARM_CATEGORY_DANGEROUS_CONTENT", "probability": "MEDIUM" }
+    ]
+  },
+  "usageMetadata": {
+    "promptTokenCount": 17,
+    "totalTokenCount": 17,
+    "promptTokensDetails": [{ "modality": "TEXT", "tokenCount": 17 }]
+  },
+  "modelVersion": "gemini-3.6-flash",
+  "responseId": "b3e6712fac04d98a"
+}

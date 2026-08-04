@@ -1,95 +1,93 @@
 # Helix — refactor
 
-> **Rama `refactor`.** Reescritura desde cero. La v0.1 completa está congelada en
-> [`old_code/`](./old_code) como referencia y no se compila ni se testea.
-> `main` sigue intacto con la v0.1 funcionando.
+> **Branch `refactor`.** Rewrite from scratch. All of v0.1 is frozen under
+> [`old_code/`](./old_code) for reference: never compiled, never tested.
+> `main` still holds v0.1, working.
 
-Helix es **un único paquete npm**, sin servidor y sin proceso propio. Se importa.
-El proyecto padre, **Axium**, es quien expone HTTP.
+Helix is **a single npm package**, with no server and no process of its own. It
+gets imported. The parent project, **Axium**, is what exposes HTTP.
 
-## Qué se está construyendo
+## What is being built
 
-Helix cubre dos casos de uso desde el mismo motor:
+Helix covers two use cases from one engine:
 
-1. **Traducción entre dialectos** — convertir una petición en formato
-   OpenAI/Anthropic/Gemini al formato de cualquier otro provider, y la respuesta
-   de vuelta. Todos contra todos. Helix expone las funciones; **Axium** las monta
-   sobre rutas HTTP para que un cliente solo tenga que cambiar su `baseURL`.
-2. **SDK agnóstico** — una fachada que recibe provider + datos agnósticos y
-   normaliza además recursos que LangChain no cubre: `models`, `files`.
+1. **Dialect translation** — convert a request in OpenAI/Anthropic/Gemini format
+   into any other provider's format, and the response back. Every dialect against
+   every other. Helix exposes the functions; **Axium** mounts them on HTTP routes
+   so a client only has to change its `baseURL`.
+2. **Provider-agnostic SDK** — a facade that takes a provider plus agnostic data
+   and also normalises resources LangChain does not cover: `models`, `files`.
 
-## El principio de diseño
+## The design principle
 
-**Los dos casos son el mismo motor recorrido en direcciones opuestas.** Cada
-dialecto es un módulo con cuatro funciones:
+**Both use cases are the same engine walked in opposite directions.** Every
+dialect is a module with four functions:
 
-| función | traducción (inbound, la usa Axium) | SDK (outbound) |
+| function | translation (inbound, used by Axium) | SDK (outbound) |
 |---|---|---|
 | `decodeRequest` wire→IR | ✅ | — |
 | `encodeRequest` IR→wire | — | ✅ |
 | `decodeResponse` wire→IR | — | ✅ |
 | `encodeResponse` IR→wire | ✅ | — |
 
-Con IR central son **N+M** transformadores en lugar de N×M: añadir un dialecto
-habilita todas sus combinaciones. La v0.1 ya tenía implementadas
-`encodeRequest` + `decodeResponse` para 4 providers.
+With a central IR this is **N+M** transformers instead of N×M: adding one dialect
+enables all of its combinations. v0.1 already had `encodeRequest` +
+`decodeResponse` implemented for 4 providers.
 
-**Consecuencia de que el HTTP viva en Axium:** las cuatro funciones son API
-pública, no detalle interno. Axium importa los dialectos para traducir en sus
-rutas, así que el contrato de `dialects` es tan público como el de la fachada del
-SDK, y romperlo es un breaking change.
+**Consequence of HTTP living in Axium:** all four functions are public API, not an
+internal detail. Axium imports the dialects to translate inside its routes, so the
+`dialects` contract is every bit as public as the SDK facade, and breaking it is a
+breaking change.
 
-## Carencias de la v0.1 que motivan el refactor
+## v0.1 shortcomings that motivate the rewrite
 
-1. **IR demasiado pobre.** `ResponsesCreateParams` tenía 6 campos. Traducir
-   descartando `tools`, `top_p`, `seed`, `stop` o `n` pierde parámetros del
-   cliente en silencio. El IR debe ser **superset del wire**, no una
-   simplificación ergonómica.
-2. **Sin streaming.** `stream: false` hardcoded. Es lo difícil de verdad: los
-   `content_block_delta` de Anthropic, los chunks de OpenAI y los de Gemini
-   difieren en granularidad y orden. Hace falta un **IR de eventos**, no solo de
-   respuestas finales. Diseñarlo primero: contamina todo lo demás. Helix expone
-   un stream de eventos IR; convertirlo a SSE es responsabilidad de Axium.
-3. **Sin tool calling.** `OutputItem = OutputMessage` y nada más.
-4. **Ejes confundidos.** `HelixProviderKind` mezclaba tres cosas distintas.
-   `azure` = dialecto OpenAI + auth propia + URL propia. `gemini-enterprise` =
-   dialecto Gemini + service account + GCS. El eje real es
-   **(dialecto de wire) × (transporte/auth) × (endpoint)**. Con bedrock,
-   vertex-anthropic, groq y openrouter esto explota combinatoriamente.
-5. **`metadata` con tipo cerrado.** `Partial<Record<HelixProviderKind, unknown>>`
-   obligaba al tipo público a conocer la lista de providers. Debe ser
+1. **IR far too thin.** `ResponsesCreateParams` carried 6 fields. Translating
+   while discarding `tools`, `top_p`, `seed`, `stop` or `n` silently drops client
+   parameters. The IR must be a **superset of the wire**, not an ergonomic
+   simplification.
+2. **No streaming.** `stream: false` was hardcoded. This is the genuinely hard
+   part: Anthropic's `content_block_delta`, OpenAI's chunks and Gemini's differ in
+   granularity and ordering. It needs an **event IR**, not just final responses.
+   Design it first — it contaminates everything else. Helix exposes a stream of IR
+   events; turning them into SSE is Axium's responsibility.
+3. **No tool calling.** `OutputItem = OutputMessage` and nothing more.
+4. **Conflated axes.** `HelixProviderKind` mixed three different things.
+   `azure` = OpenAI dialect + its own auth + its own URL. `gemini-enterprise` =
+   Gemini dialect + service account + GCS. The real axis is
+   **(wire dialect) × (transport/auth) × (endpoint)**. With bedrock,
+   vertex-anthropic, groq and openrouter this explodes combinatorially.
+5. **`metadata` with a closed type.** `Partial<Record<HelixProviderKind, unknown>>`
+   forced the public type to know the list of providers. It should be
    `{ provider: string; raw: unknown }`.
-6. **Dependencia de SDKs de terceros.** `openai` y `@google/genai` están bien
-   para un SDK, pero traducir con fidelidad exige controlar el wire y reenviar
-   campos desconocidos tal cual. Objetivo: `fetch` crudo.
+6. **Third-party SDK dependency.** `openai` and `@google/genai` are fine for an
+   SDK, but translating faithfully requires controlling the wire and forwarding
+   unknown fields verbatim. Target: raw `fetch`.
 
-## Tensión a resolver a conciencia
+## A tension to resolve deliberately
 
-Un IR superset-del-wire degrada la ergonomía del SDK. La salida es **dos tipos,
-no uno**: IR interno verboso + capa ergonómica encima. Forzar un único tipo que
-sirva de contrato público bonito *y* de IR de alta fidelidad estropea uno de los
-dos casos de uso — normalmente la traducción, vía campos que desaparecen sin
-avisar.
+A superset-of-the-wire IR degrades SDK ergonomics. The way out is **two types, not
+one**: a verbose internal IR with an ergonomic layer on top. Forcing a single type
+to serve as both a clean public contract *and* a high-fidelity IR ruins one of the
+two use cases — usually translation, via fields that disappear without warning.
 
+## Scope
 
-## Alcance
+**Three dialects**, each in both directions — this is what enables every
+translation combination:
 
-**Tres dialectos**, cada uno en ambas direcciones — esto es lo que habilita todas
-las combinaciones de traducción:
-
-| Dialecto | Estado en la v0.1 |
+| Dialect | Status in v0.1 |
 |---|---|
-| `openai` | outbound hecho, inbound no |
-| `gemini` | outbound hecho, inbound no |
-| **`anthropic`** | **no existía — nuevo en el refactor** |
+| `openai` | outbound done, inbound missing |
+| `gemini` | outbound done, inbound missing |
+| **`anthropic`** | **did not exist — new in the rewrite** |
 
-Anthropic es soporte de primera clase, no un añadido posterior: es el tercer
-dialecto y su papel es **demostrar que el diseño admite un formato nuevo sin
-tocar `core/`**. Un IR validado solo contra dos formatos no está validado.
+Anthropic is first-class support, not a later addition: it is the third dialect and
+its role is to **prove the design admits a new format without touching `core/`**.
+An IR validated against only two formats is not validated.
 
-**Endpoints** (transports), sobre esos tres dialectos:
+**Endpoints** (transports), over those three dialects:
 
-| Transport | Habla dialecto |
+| Transport | Speaks dialect |
 |---|---|
 | `openai` | `openai` |
 | `azure` | `openai` |
@@ -98,64 +96,65 @@ tocar `core/`**. Un IR validado solo contra dos formatos no está validado.
 | `vertex` | `gemini` |
 | `anthropic` | `anthropic` |
 
-Pendiente de decidir si Anthropic vía Bedrock y vía Vertex entran en v1: son
-transports nuevos sobre el dialecto `anthropic`, no dialectos nuevos.
+Still to decide whether Anthropic via Bedrock and via Vertex land in v1: those are
+new transports over the `anthropic` dialect, not new dialects.
 
-## Orden de trabajo
+## Order of work
 
-1. **IR ampliado** (params completos, tool calling, eventos de streaming) — es la
-   decisión irreversible.
-2. Separar los ejes dialecto/transporte y montar `transports/`.
-3. Cerrar los dialectos en ambas direcciones (`decodeRequest` + `encodeResponse`),
-   que es lo que desbloquea a Axium.
+1. **Extended IR** (full params, tool calling, streaming events) — the
+   irreversible decision.
+2. Split the dialect/transport axes and build out `transports/`.
+3. Close the dialects in both directions (`decodeRequest` + `encodeResponse`),
+   which is what unblocks Axium.
 
-## Mocking y tests
+## Mocking and tests
 
-Los tests van contra **[llm-mock](https://github.com/axium-lab/llm-mock)**, el
-mock server del equipo, ya desplegado y accesible sin credenciales:
+Tests run against **[llm-mock](https://github.com/axium-lab/llm-mock)**, the
+team's own mock server, already deployed and reachable without credentials:
 
 ```
 https://api.llm-mock.dev/openai/v1
 ```
 
-Encaja directamente como `baseUrl` de un transport, así que la suite corre sin
-claves y sin coste:
+It drops straight in as a transport's `baseUrl`, so the suite runs with no keys
+and no cost:
 
 ```ts
 new OpenAICompatibleTransport({ baseUrl: 'https://api.llm-mock.dev/openai/v1' })
 ```
 
-El prefijo `/openai/` sugiere un endpoint por dialecto; **confirmar las rutas de
-`anthropic` y `gemini`** antes de escribir la suite, porque de eso depende poder
-testear los tres dialectos contra el mismo servicio.
+The `/openai/` prefix suggests one endpoint per dialect; **confirm the `anthropic`
+and `gemini` routes** before writing the suite, since testing all three dialects
+against the same service depends on it.
 
-Tres niveles, como en la v0.1:
+Three levels, as in v0.1:
 
-- **unit** — dialectos contra fixtures en disco. Sin red. Es donde vive el grueso
-  de los tests, porque los dialectos son funciones puras.
-- **mock** — contra llm-mock por HTTP real. Valida transports y el ensamblaje.
-- **integration** — contra proveedores reales, se auto-salta si faltan las
-  credenciales.
+- **unit** — dialects against fixtures on disk. No network. This is where the bulk
+  of the tests live, because dialects are pure functions.
+- **mock** — against llm-mock over real HTTP. Validates transports and assembly.
+- **integration** — against real providers, self-skipping when credentials are
+  absent.
 
-## Por qué `old_code/` no se borra
+## Why `old_code/` is not deleted
 
-Contiene conocimiento tácito ya pagado contra APIs reales, más 8 ADRs en
+It holds tacit knowledge already paid for against real APIs, plus 8 ADRs under
 [`old_code/docs/adr/`](./old_code/docs/adr):
 
-- Azure lista deployments con `api-version=2023-03-15-preview` **hardcoded**: las
-  versiones nuevas dan 404 en ese endpoint aunque valgan para inferencia (ADR-0004).
-- Gemini Files tiene retención fija de 48 h; `purpose` y `expires_after` se ignoran.
-- Vertex AI no tiene Files API — va por Google Cloud Storage con `bucketUri`.
-- Mapeo de 11 categorías de error con fallbacks de `httpStatus` (502 connection,
-  504 timeout, 500 resto) para poder reenviarlo a un cliente (ADR-0006).
-- Suite de tests contra [llm-mock](https://github.com/axium-lab/llm-mock) que
-  corre sin credenciales y sin coste.
+- Azure lists deployments with `api-version=2023-03-15-preview` **hardcoded**:
+  newer versions return 404 on that endpoint even when valid for inference
+  (ADR-0004).
+- Gemini Files has a fixed 48 h retention; `purpose` and `expires_after` are
+  ignored.
+- Vertex AI has no Files API — it goes through Google Cloud Storage with
+  `bucketUri`.
+- A mapping of 11 error categories with `httpStatus` fallbacks (502 connection,
+  504 timeout, 500 otherwise) so it can be forwarded straight to a client
+  (ADR-0006).
+- A test suite against [llm-mock](https://github.com/axium-lab/llm-mock) that runs
+  with no credentials and no cost.
 
-Consultar sin salir de la rama:
+Consult it without leaving the branch:
 
 ```bash
 git show main:src/internal/providers/azure/azure.models.ts
 ```
-
-> `old_code/` se llevó también el `.gitignore`, el `package.json` y los configs de
-> build/test. La raíz necesita los suyos al arrancar el paquete nuevo.

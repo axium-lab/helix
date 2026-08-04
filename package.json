@@ -46,8 +46,6 @@
     "access": "restricted"
   },
   "scripts": {
-    "build": "tsup",
-    "clean": "rm -rf dist",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -61,7 +59,6 @@
     "@google/genai": "^2.6.0",
     "@types/node": "^22.0.0",
     "openai": "^6.0.0",
-    "tsup": "^8.5.1",
     "typescript": "^5.9.3",
     "vitest": "^3.2.0"
   }

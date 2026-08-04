@@ -1,0 +1,25 @@
+{
+  "id": "chatcmpl-1072190d1b1d3e3cd5694067",
+  "object": "chat.completion",
+  "created": 1706417107,
+  "model": "gpt-4o-mini",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "Echo: Say hello in 3 words.",
+        "refusal": null,
+        "annotations": []
+      },
+      "logprobs": null,
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 8,
+    "total_tokens": 17
+  },
+  "system_fingerprint": "fp_llm_mock"
+}
