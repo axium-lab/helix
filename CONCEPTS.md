@@ -63,7 +63,9 @@ el de Gemini) y traducirlo al idioma común, en ambas direcciones.
 API keys. Recibe un texto y devuelve otro texto. Es una función pura, y por eso se
 testea con ficheros de ejemplo, en milisegundos y sin credenciales.
 
-Son tres: `dialects.openai`, `dialects.anthropic`, `dialects.gemini`.
+Son tres, con paridad completa y ninguno de segunda: `dialects.openai`,
+`dialects.anthropic` y `dialects.gemini`. Anthropic no existía en la v0.1 y entra
+como soporte de primera clase en el refactor.
 
 ### Sus métodos
 

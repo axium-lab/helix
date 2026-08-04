@@ -149,6 +149,11 @@ dialects.anthropic
 dialects.gemini
 ```
 
+Los tres tienen **paridad completa**: los mismos métodos en ambas direcciones, sin
+dialecto de segunda. `anthropic` es nuevo en el refactor (no existía en la v0.1) y
+su papel adicional es servir de prueba de que el diseño admite un formato nuevo
+sin tocar `core/`.
+
 ```ts
 interface Dialect {
   readonly name: DialectName;
@@ -369,6 +374,31 @@ No entran hasta que haya una necesidad concreta: `embeddings`, `batches`,
 `images`, `audio`, `fine-tuning`, `helix.responses.get(id)`.
 
 ---
+
+## Testing
+
+Los tests usan **[llm-mock](https://github.com/axium-lab/llm-mock)**, el mock
+server del equipo, desplegado y accesible sin credenciales:
+
+```ts
+new OpenAICompatibleTransport({ baseUrl: 'https://api.llm-mock.dev/openai/v1' })
+```
+
+Que encaje como un `baseUrl` cualquiera no es casualidad: es la ventaja de que el
+transport sea un eje separado — un endpoint de mock es un endpoint más, y no hace
+falta mockear ni el dialecto ni la clase `Helix`.
+
+Tres niveles:
+
+| Nivel | Contra qué | Red | Qué valida |
+|---|---|---|---|
+| unit | fixtures en disco | no | dialectos (funciones puras) — el grueso de la suite |
+| mock | llm-mock por HTTP | sí | transports y ensamblaje |
+| integration | proveedores reales | sí | se auto-salta sin credenciales |
+
+**Pendiente:** confirmar las rutas de llm-mock para los dialectos `anthropic` y
+`gemini`. El prefijo `/openai/` sugiere un endpoint por dialecto; de ello depende
+poder testear los tres contra el mismo servicio.
 
 ## Decisiones abiertas
 
