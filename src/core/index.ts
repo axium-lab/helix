@@ -8,8 +8,7 @@
  * These types are the irreversible decision of the project: every dialect and
  * every consumer hangs off them.
  *
- * Grows one phase at a time. Still to land: `response.ts`, `events.ts`,
- * `errors.ts`.
+ * Grows one phase at a time. Still to land: `errors.ts`.
  */
 
 export { HelixObject } from './object.js';
@@ -39,3 +38,30 @@ export type {
   DecodedOperation,
   HelixOperationName,
 } from './operation.js';
+
+export type {
+  HelixResponse,
+  HelixResponseMetadata,
+  HelixResponseStatus,
+  HelixFinishReason,
+  HelixUsage,
+  OutputItem,
+  OutputMessage,
+  OutputContentPart,
+  OutputText,
+  OutputRefusal,
+  OutputToolCall,
+  OutputReasoning,
+} from './response.js';
+
+export type {
+  HelixEvent,
+  HelixEventType,
+  HelixDelta,
+  ResponseStartEvent,
+  ContentStartEvent,
+  ContentDeltaEvent,
+  ContentStopEvent,
+  ResponseDeltaEvent,
+  ResponseDoneEvent,
+} from './events.js';
