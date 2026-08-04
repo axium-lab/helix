@@ -1,29 +1,29 @@
-# Helix — superficie pública
+# Helix — public surface
 
-> Diseño de la API del paquete para la reescritura (rama `refactor`).
-> Documento de trabajo: lo que está decidido va en presente; lo que no, en
-> [Decisiones abiertas](#decisiones-abiertas).
+> The package's API design for the rewrite (branch `refactor`).
+> A working document: what is settled is written in the present tense; what is not
+> lives under [Open decisions](#open-decisions).
 
-Helix es un paquete npm sin servidor ni proceso propio. Cubre dos casos de uso
-desde el mismo motor: **traducción entre dialectos** (la consume **Axium**, que
-es quien expone HTTP) y **SDK agnóstico** (lo consume código de aplicación).
+Helix is an npm package with no server and no process of its own. It covers two use
+cases from one engine: **dialect translation** (consumed by **Axium**, which is
+what exposes HTTP) and a **provider-agnostic SDK** (consumed by application code).
 
-## Convención
+## Convention
 
-**Clases donde hay estado o configuración; objetos planos donde son funciones puras.**
+**Classes where there is state or configuration; plain objects where things are pure functions.**
 
 ```ts
-new Helix({ transport })                    // lleva config → clase
-new AzureTransport({ apiKey, baseUrl })     // lleva credenciales → clase
-dialects.openai.decodeRequest(wire)         // función pura → objeto plano
+new Helix({ transport })                    // carries config → class
+new AzureTransport({ apiKey, baseUrl })     // carries credentials → class
+dialects.openai.decodeRequest(wire)         // pure function → plain object
 ```
 
-Los dialectos no tienen nada que instanciar: no guardan credenciales, no tocan la
-red y son deterministas.
+Dialects have nothing to instantiate: they hold no credentials, touch no network
+and are deterministic.
 
 ---
 
-## 1. `Helix` — el SDK
+## 1. `Helix` — the SDK
 
 ```ts
 import { Helix } from '@axium-lab/helix';
@@ -43,19 +43,19 @@ class Helix {
   readonly transport: Transport;
   readonly capabilities: Capabilities;
 
-  /** @internal — todo recurso pasa por aquí; único punto de mapeo a HelixError */
+  /** @internal — every resource goes through here; the single HelixError mapping point */
   protected request<T>(op: DecodedRequest): Promise<T>;
 }
 ```
 
-Que el mapeo de errores viva en un único método heredado sustituye al
-`wrapError(adapter.files, mapError)` de la v0.1, que obligaba a envolver cada
-recurso a mano y a acordarse de hacerlo con cada recurso nuevo.
+Having error mapping live in one inherited method replaces v0.1's
+`wrapError(adapter.files, mapError)`, which forced you to wrap each resource by
+hand and to remember doing it for every new resource.
 
-`Helix` es extensible por diseño: `class AxiumHelix extends Helix` permite añadir
-telemetría, caché o rate limiting en el proyecto padre sin que Helix lo sepa.
+`Helix` is extensible by design: `class AxiumHelix extends Helix` allows adding
+telemetry, caching or rate limiting in the parent project without Helix knowing.
 
-### Recursos
+### Resources
 
 ```ts
 class Responses {
@@ -76,11 +76,11 @@ class Models {
 }
 
 class Test {
-  connection(): Promise<boolean>;   // nunca lanza
+  connection(): Promise<boolean>;   // never throws
 }
 ```
 
-### Uso
+### Usage
 
 ```ts
 const res = await helix.responses.create({ model, input });
@@ -93,20 +93,20 @@ await helix.files.delete(f.id);
 const models = await helix.models.list();
 ```
 
-`helix.capabilities` es **síncrono** y no consume red: permite responder «este
-provider no soporta files» sin gastar una llamada.
+`helix.capabilities` is **synchronous** and spends no network: it makes it possible
+to answer "this provider does not support files" without burning a call.
 
 ---
 
-## 2. Transports — auth, URL y quirks de endpoint
+## 2. Transports — auth, URL and endpoint quirks
 
-Un transport es **(dialecto de wire) + (transporte/auth) + (endpoint)**. Es lo que
-disuelve la confusión de ejes de la v0.1: `azure` no es un dialecto, es un
-endpoint que habla dialecto OpenAI con su propia auth.
+A transport is **(wire dialect) + (transport/auth) + (endpoint)**. It is what
+dissolves v0.1's conflated axes: `azure` is not a dialect, it is an endpoint that
+speaks the OpenAI dialect with its own auth.
 
 ```ts
 interface Transport {
-  readonly dialect: DialectName;         // qué wire habla este endpoint
+  readonly dialect: DialectName;         // which wire this endpoint speaks
   readonly capabilities: Capabilities;
 
   prepare(req: WireRequest): Promise<WireRequest>;   // baseUrl + auth + api-version
@@ -124,7 +124,7 @@ new AnthropicTransport({ apiKey, version? })
 new OpenAICompatibleTransport({ apiKey, baseUrl })   // groq, ollama, openrouter…
 ```
 
-Azúcar equivalente, si se prefiere la forma corta en el sitio de uso:
+Equivalent sugar, if the shorter form reads better at the call site:
 
 ```ts
 transports.openai({ apiKey })
@@ -132,14 +132,14 @@ transports.azure({ apiKey, baseUrl, apiVersion })
 transports.vertex({ projectId, location, credentials })
 ```
 
-Casos que el eje resuelve sin código nuevo: `VertexTransport` sirve
-`capabilities.files` por Google Cloud Storage; `AzureTransport` inyecta
-`api-version`; cualquier vendor compatible con OpenAI entra por
+Cases this axis resolves with no new code: `VertexTransport` serves
+`capabilities.files` through Google Cloud Storage; `AzureTransport` injects
+`api-version`; any OpenAI-compatible vendor comes in through
 `OpenAICompatibleTransport`.
 
 ---
 
-## 3. Dialects — traducción pura, sin red
+## 3. Dialects — pure translation, no network
 
 ```ts
 import { dialects } from '@axium-lab/helix';
@@ -149,10 +149,10 @@ dialects.anthropic
 dialects.gemini
 ```
 
-Los tres tienen **paridad completa**: los mismos métodos en ambas direcciones, sin
-dialecto de segunda. `anthropic` es nuevo en el refactor (no existía en la v0.1) y
-su papel adicional es servir de prueba de que el diseño admite un formato nuevo
-sin tocar `core/`.
+All three are at **full parity**: the same methods in both directions, with no
+second-class dialect. `anthropic` is new in the rewrite (it did not exist in v0.1)
+and its additional role is to serve as proof that the design admits a new format
+without touching `core/`.
 
 ```ts
 interface Dialect {
@@ -170,19 +170,18 @@ interface Dialect {
 }
 ```
 
-Funciones puras, testeables con fixtures y sin credenciales.
+Pure functions, testable against fixtures and with no credentials.
 
-`encodeRequest` devuelve un `WireRequest` **completo**, no solo el body: es lo que
-permite que Gemini ponga el modelo en la URI (`/v1beta/models/x:generateContent`)
-y OpenAI en el body, cada dialecto decidiendo su propia forma HTTP.
+`encodeRequest` returns a **complete** `WireRequest`, not just the body: that is
+what lets Gemini put the model in the URI (`/v1beta/models/x:generateContent`) and
+OpenAI put it in the body, each dialect deciding its own HTTP shape.
 
-`decodeResponse` y `encodeResponse` reciben el `DecodedRequest` porque interpretar
-una respuesta suele exigir contexto de la petición: el modelo pedido, si era
-stream, el schema solicitado.
+`decodeResponse` and `encodeResponse` receive the `DecodedRequest` because
+interpreting a response usually requires context from the request: the model asked
+for, whether it was streaming, the schema requested.
 
-`encodeError` existe porque un proxy que traduce respuestas correctas pero
-devuelve errores en formato ajeno rompe los SDKs de los clientes, que hacen
-`catch` sobre shapes concretos.
+`encodeError` exists because a proxy that translates correct responses but returns
+errors in a foreign format breaks client SDKs, which `catch` on concrete shapes.
 
 ### Wire
 
@@ -202,14 +201,14 @@ interface WireResponse {
 }
 ```
 
-Los `headers` son parte del contrato, no un extra: `anthropic-version` cambia el
-shape esperado, la auth vive ahí (`x-api-key` / `Authorization` / `api-key`) y
-`Accept: text/event-stream` puede ser la única señal de streaming.
+`headers` are part of the contract, not an extra: `anthropic-version` changes the
+expected shape, auth lives there (`x-api-key` / `Authorization` / `api-key`), and
+`Accept: text/event-stream` may be the only signal that streaming was requested.
 
 ### `DecodedRequest`
 
-El `path` es lo único que revela qué operación se ha pedido, así que el resultado
-lo declara y el consumidor hace `switch` sin adivinar:
+The `path` is the only thing revealing which operation was requested, so the result
+declares it and the consumer can `switch` without guessing:
 
 ```ts
 type DecodedRequest =
@@ -221,10 +220,10 @@ type DecodedRequest =
   | { operation: 'files.list' };
 ```
 
-### Pérdida de fidelidad, explícita
+### Fidelity loss, made explicit
 
-La traducción cross-dialect no es lossless: `logprobs` de OpenAI no existe en
-Gemini. La política es parte de la interfaz, no un comportamiento implícito.
+Cross-dialect translation is not lossless: OpenAI's `logprobs` does not exist on
+Gemini. The policy is part of the interface, not implicit behaviour.
 
 ```ts
 interface EncodeOptions {
@@ -237,10 +236,10 @@ interface EncodedRequest {
 }
 ```
 
-Axium puede propagar esos warnings en un header y así enterarse de qué se pierde
-en producción, en lugar de descubrirlo por un ticket.
+Axium can propagate those warnings in a header and so find out what is being lost
+in production, instead of discovering it through a support ticket.
 
-### Atajo
+### Shortcut
 
 ```ts
 await translate({ from: dialects.openai, to: transport, request: wireIn });
@@ -248,7 +247,7 @@ await translate({ from: dialects.openai, to: transport, request: wireIn });
 
 ---
 
-## 4. Core — contrato y helpers
+## 4. Core — contract and helpers
 
 ```ts
 import { HelixError, isHelixError, HelixObject } from '@axium-lab/helix';
@@ -258,9 +257,9 @@ import { HelixError, isHelixError, HelixObject } from '@axium-lab/helix';
 class HelixError extends Error {
   category: HelixErrorCategory;
   provider: string;
-  httpStatus: number;                    // siempre un número
+  httpStatus: number;                    // always a number
   requestId?: string;
-  meta?: Record<string, unknown>;        // body crudo del provider
+  meta?: Record<string, unknown>;        // raw provider body
   cause?: unknown;
 }
 
@@ -269,20 +268,20 @@ isHelixError(err): err is HelixError
 HelixObject.Response | HelixObject.File | HelixObject.Model
 ```
 
-Categorías: `auth_error`, `permission_denied`, `not_found`, `rate_limit`,
+Categories: `auth_error`, `permission_denied`, `not_found`, `rate_limit`,
 `quota_exceeded`, `content_filter`, `invalid_request`, `server_error`, `timeout`,
 `connection_error`, `unknown`.
 
-`httpStatus` nunca es `undefined`: cuando el provider no dio respuesta HTTP cae a
-`502` para `connection_error`, `504` para `timeout` y `500` en el resto, de modo
-que sea reenviable tal cual.
+`httpStatus` is never `undefined`: when the provider gave no HTTP response it falls
+back to `502` for `connection_error`, `504` for `timeout` and `500` otherwise, so it
+stays forwardable as-is.
 
 ---
 
-## 5. IR — el modelo intermedio
+## 5. IR — the intermediate model
 
-El IR es **superset del wire**, no una simplificación ergonómica. La ergonomía
-vive en la clase `Helix`; el IR prioriza fidelidad.
+The IR is a **superset of the wire**, not an ergonomic simplification. Ergonomics
+live in the `Helix` class; the IR prioritises fidelity.
 
 ```ts
 interface HelixRequest {
@@ -301,23 +300,23 @@ interface HelixRequest {
   text?: { format?: HelixResponseFormat };
   reasoning?: { effort?: 'low' | 'medium' | 'high'; max_tokens?: number };
 
-  passthrough?: Record<string, unknown>;   // lo que el dialecto no reconoció
+  passthrough?: Record<string, unknown>;   // whatever the dialect did not recognise
 }
 ```
 
-`passthrough` es lo que evita la pérdida silenciosa: lo que `decodeRequest` no
-sabe mapear no se descarta, se conserva, y `encodeRequest` decide si lo reenvía.
+`passthrough` is what prevents silent loss: whatever `decodeRequest` cannot map is
+not discarded but kept, and `encodeRequest` decides whether to forward it.
 
-`metadata` en las respuestas es `{ provider: string; raw: unknown }` — nunca un
-`Record<ProviderKind, …>` cerrado, que obligaba al tipo público a conocer la lista
-de providers.
+`metadata` on responses is `{ provider: string; raw: unknown }` — never a closed
+`Record<ProviderKind, …>`, which forced the public type to know the list of
+providers.
 
 ---
 
-## 6. Tipos exportados
+## 6. Exported types
 
 ```ts
-// entrada y configuración
+// entry and configuration
 Helix, HelixConfig, Capabilities
 Dialect, DialectName, Transport
 
@@ -325,96 +324,96 @@ Dialect, DialectName, Transport
 WireRequest, WireResponse
 DecodedRequest, EncodedRequest, EncodeOptions, HelixWarning
 
-// IR de petición
+// request IR
 HelixRequest, InputMessage, InputContentPart, InputText, InputFile
 HelixTool, HelixToolChoice, HelixResponseFormat, HelixRole
 
-// IR de respuesta
+// response IR
 HelixResponse, OutputItem, OutputMessage, OutputToolCall
 OutputContentPart, OutputTextPart, RefusalPart
 HelixEvent, HelixUsage, HelixResponseStatus, HelixFinishReason
 
-// recursos
+// resources
 FileObject, FilesCreateParams, HelixFileUpload
 HelixFilePurpose, HelixFileStatus, ModelInfo
 
-// errores
+// errors
 HelixError, HelixErrorCategory
 ```
 
-Los tipos `Dialect` y `Transport` son públicos a propósito: permiten añadir un
-dialecto o un endpoint desde fuera sin modificar el paquete.
+The `Dialect` and `Transport` types are public on purpose: they allow adding a
+dialect or an endpoint from outside without modifying the package.
 
 ---
 
-## 7. Cómo lo consume Axium
+## 7. How Axium consumes it
 
-Todo el proxy, con la simetría a la vista:
+The whole proxy, with the symmetry on display:
 
 ```ts
-const decoded  = dialects.openai.decodeRequest(wireIn);        // cliente habla OpenAI
-const { wire } = dialects.gemini.encodeRequest(decoded);       // provider habla Gemini
+const decoded  = dialects.openai.decodeRequest(wireIn);        // client speaks OpenAI
+const { wire } = dialects.gemini.encodeRequest(decoded);       // provider speaks Gemini
 const wireOut  = await transport.send(await transport.prepare(wire));
 const ir       = dialects.gemini.decodeResponse(wireOut, decoded);
-const wireBack = dialects.openai.encodeResponse(ir, decoded);  // vuelta a OpenAI
+const wireBack = dialects.openai.encodeResponse(ir, decoded);  // back to OpenAI
 ```
 
-En error, la última línea se sustituye por
-`dialects.openai.encodeError(err)`, de modo que el cliente reciba el shape que su
-SDK espera.
+On failure, the last line is replaced by `dialects.openai.encodeError(err)`, so the
+client receives the shape its SDK expects.
 
-Helix emite un stream de eventos IR; convertirlo a SSE sobre la respuesta HTTP es
-responsabilidad de Axium.
+Helix emits a stream of IR events; turning them into SSE over the HTTP response is
+Axium's responsibility.
 
 ---
 
-## Fuera de v1
+## Out of scope for v1
 
-No entran hasta que haya una necesidad concreta: `embeddings`, `batches`,
-`images`, `audio`, `fine-tuning`, `helix.responses.get(id)`.
+Not included until there is a concrete need: `embeddings`, `batches`, `images`,
+`audio`, `fine-tuning`, `helix.responses.get(id)`.
 
 ---
 
 ## Testing
 
-Los tests usan **[llm-mock](https://github.com/axium-lab/llm-mock)**, el mock
-server del equipo, desplegado y accesible sin credenciales:
+Tests use **[llm-mock](https://github.com/axium-lab/llm-mock)**, the team's own
+mock server, deployed and reachable with no credentials:
 
 ```ts
 new OpenAICompatibleTransport({ baseUrl: 'https://api.llm-mock.dev/openai/v1' })
 ```
 
-Que encaje como un `baseUrl` cualquiera no es casualidad: es la ventaja de que el
-transport sea un eje separado — un endpoint de mock es un endpoint más, y no hace
-falta mockear ni el dialecto ni la clase `Helix`.
+That it drops in as any other `baseUrl` is no accident: it is the payoff of
+transport being a separate axis — a mock endpoint is just another endpoint, and
+neither the dialect nor the `Helix` class needs mocking.
 
-Tres niveles:
+Three levels:
 
-| Nivel | Contra qué | Red | Qué valida |
+| Level | Against what | Network | What it validates |
 |---|---|---|---|
-| unit | fixtures en disco | no | dialectos (funciones puras) — el grueso de la suite |
-| mock | llm-mock por HTTP | sí | transports y ensamblaje |
-| integration | proveedores reales | sí | se auto-salta sin credenciales |
+| unit | fixtures on disk | no | dialects (pure functions) — the bulk of the suite |
+| mock | llm-mock over HTTP | yes | transports and assembly |
+| integration | real providers | yes | self-skips without credentials |
 
-**Pendiente:** confirmar las rutas de llm-mock para los dialectos `anthropic` y
-`gemini`. El prefijo `/openai/` sugiere un endpoint por dialecto; de ello depende
-poder testear los tres contra el mismo servicio.
+**Pending:** confirm llm-mock's routes for the `anthropic` and `gemini` dialects.
+The `/openai/` prefix suggests one endpoint per dialect; testing all three against
+the same service depends on it.
 
-## Decisiones abiertas
+## Open decisions
 
-1. **`createHelix` como alias** de la clase, además de `new Helix`. Recomendación:
-   solo la clase — dos caminos para lo mismo es deuda de documentación.
-2. **Transports: clases, factories o ambas.** Las clases quedan coherentes con
-   `new Helix`; las factories quedan más cortas en el sitio de uso.
-3. **`warnings`: canal de retorno vs callback.** El retorno obliga a
-   `{ wire, warnings }` en toda la API; un callback la deja limpia pero es más
-   fácil de ignorar en silencio.
-4. **Subpaths de export** (`@axium-lab/helix/dialects`) frente a todo por la raíz.
-   Los subpaths evitan que Axium arrastre la fachada del SDK, pero fijan
-   estructura de carpetas y cambiarlo después es breaking. **Pendiente de decidir
-   la disposición de `src/`.**
-5. **`decodeResponse` recibiendo `DecodedRequest`** es acoplamiento; sin él no se
-   puede interpretar una respuesta de Gemini sin saber qué se pidió. La
-   alternativa es un objeto `context` explícito.
-6. **`detectDialect(wire)`** solo hace falta si Axium quiere una ruta catch-all en
-   lugar de prefijos separados por dialecto.
+1. **`createHelix` as an alias** of the class, alongside `new Helix`.
+   Recommendation: the class only — two ways to do one thing is documentation debt.
+2. **Transports: classes, factories or both.** Classes stay coherent with
+   `new Helix`; factories read shorter at the call site.
+3. **`warnings`: return channel vs callback.** Returning forces
+   `{ wire, warnings }` across the API; a callback keeps it clean but is easier to
+   ignore silently.
+4. **Subpath exports** (`@axium-lab/helix/dialects`) versus everything through the
+   root. **Already declared** in `package.json` (`./core`, `./dialects`,
+   `./transports`), because adding them later would be breaking — but they are
+   trivially removable while nothing is published, and they do pin the `src/`
+   layout.
+5. **`decodeResponse` receiving `DecodedRequest`** is coupling; without it a Gemini
+   response cannot be interpreted without knowing what was asked. The alternative
+   is an explicit `context` object.
+6. **`detectDialect(wire)`** is only needed if Axium wants a catch-all route
+   instead of per-dialect prefixes.

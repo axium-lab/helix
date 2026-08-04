@@ -1,265 +1,268 @@
-# Helix — conceptos
+# Helix — concepts
 
-> Documento para **entender** el diseño. Para consultar firmas y tipos exactos,
-> ver [`API.md`](./API.md).
+> A document for **understanding** the design. For exact signatures and types, see
+> [`API.md`](./API.md).
 
-Todo el paquete son cuatro piezas:
+The whole package is four pieces:
 
-> Un **traductor** (dialect), un **mensajero** (transport), un **idioma común**
-> (core) y un **recepcionista** (`Helix`) que junta traductor y mensajero para que
-> el consumidor no piense en ninguno.
+> A **translator** (dialect), a **courier** (transport), a **common language**
+> (core) and a **receptionist** (`Helix`) that pairs translator with courier so the
+> consumer thinks about neither.
 
-Lo demás son detalles de esas cuatro.
-
----
-
-## 1. CORE — el idioma común
-
-**Qué es:** el vocabulario en el que Helix piensa internamente. No hace nada y no
-tiene métodos: son solo formas de datos. Es el «castellano neutro» al que todos
-los proveedores traducen.
-
-Se le llama **IR** (*Intermediate Representation*, representación intermedia), el
-término de compiladores para un formato pivote. Su razón de ser: traducir entre 5
-formatos sin pivote exige 20 traductores (cada uno con cada otro); con pivote
-exigen 10, porque cada formato solo aprende a ir al centro y a volver. Es lo que
-convierte el problema en **N+M** en lugar de **N×M**.
-
-### Las tres formas principales
-
-- **`HelixRequest`** — una petición ya normalizada: qué modelo, qué mensajes, qué
-  temperatura, qué herramientas. Da igual si vino de OpenAI o de Gemini: aquí ya
-  son todas iguales.
-- **`HelixResponse`** — una respuesta normalizada: el texto, por qué paró, cuántos
-  tokens gastó, y el payload original crudo por si acaso.
-- **`HelixEvent`** — un trocito de respuesta cuando llega en streaming. Un
-  `HelixResponse` es el resultado final; un `HelixEvent` es una migaja del camino.
-
-### Lo único con comportamiento
-
-- **`HelixError`** — la clase de error. Todos los fallos de todos los proveedores
-  acaban siendo uno de estos, con una `category` (`rate_limit`, `auth_error`…) y
-  un `httpStatus` que siempre es un número, para poder reenviarlo tal cual.
-- **`isHelixError(err)`** — dice si un error capturado es de Helix. Se usa en el
-  `catch`.
-
-### Las dos reglas del IR
-
-1. **Es la decisión irreversible.** Todo lo demás cuelga de estos tipos;
-   cambiarlos después toca todos los dialectos y todos los consumidores.
-2. **Es superset del wire, no una simplificación.** Si el pivote no puede expresar
-   algo que un formato sí (por ejemplo `logprobs`), ese algo se pierde para
-   siempre al pasar por el centro, aunque origen y destino lo soportaran. La
-   ergonomía se resuelve en la clase `Helix`, no recortando el IR.
+Everything else is detail belonging to those four.
 
 ---
 
-## 2. DIALECTS — los traductores
+## 1. CORE — the common language
 
-**Qué es:** un dialecto sabe hablar **un** formato (el de OpenAI, el de Anthropic,
-el de Gemini) y traducirlo al idioma común, en ambas direcciones.
+**What it is:** the vocabulary Helix thinks in internally. It does nothing and has
+no methods — these are only data shapes. It is the neutral language every provider
+translates into.
 
-**Regla que lo define:** un dialecto **nunca toca la red**. No sabe URLs, no sabe
-API keys. Recibe un texto y devuelve otro texto. Es una función pura, y por eso se
-testea con ficheros de ejemplo, en milisegundos y sin credenciales.
+It is called the **IR** (*Intermediate Representation*), the compiler term for a
+pivot format. Its reason to exist: translating between 5 formats without a pivot
+needs 20 translators (each one against every other); with a pivot it needs 10,
+because each format only learns how to reach the centre and come back. That is what
+turns the problem into **N+M** instead of **N×M**.
 
-Son tres, con paridad completa y ninguno de segunda: `dialects.openai`,
-`dialects.anthropic` y `dialects.gemini`. Anthropic no existía en la v0.1 y entra
-como soporte de primera clase en el refactor.
+### The three main shapes
 
-### Sus métodos
+- **`HelixRequest`** — a normalised request: which model, which messages, which
+  temperature, which tools. It no longer matters whether it came from OpenAI or
+  Gemini — here they are all alike.
+- **`HelixResponse`** — a normalised response: the text, why it stopped, how many
+  tokens it spent, and the raw original payload just in case.
+- **`HelixEvent`** — one small piece of a response when it arrives streaming. A
+  `HelixResponse` is the final result; a `HelixEvent` is a crumb along the way.
 
-**`decodeRequest(peticiónHTTP)` → operación reconocida**
+### The only part with behaviour
 
-Recibe una petición HTTP cruda (verbo, ruta, body, query) y la entiende. Dos
-trabajos a la vez:
+- **`HelixError`** — the error class. Every failure from every provider ends up as
+  one of these, with a `category` (`rate_limit`, `auth_error`…) and a `httpStatus`
+  that is always a number, so it can be forwarded as-is.
+- **`isHelixError(err)`** — tells you whether a caught error is Helix's. Used in
+  the `catch`.
 
-1. Averigua **qué le están pidiendo** mirando la ruta:
-   `/v1/chat/completions` es «genera texto», `/v1/files` es «sube fichero»,
-   `/v1/models` es «lista modelos».
-2. Convierte el body al idioma común.
+### The two rules of the IR
 
-Sirve para **entrar**: es la puerta por la que Axium recibe la petición de un
-cliente.
-
-**`encodeRequest(operación)` → peticiónHTTP**
-
-El inverso exacto. Recibe una operación en idioma común y construye la petición
-HTTP que ese proveedor entiende: verbo, ruta, body y query.
-
-Sirve para **salir** hacia el proveedor. Aquí es donde Gemini decide meter el
-modelo en la URL y OpenAI en el body.
-
-**`decodeResponse(respuestaHTTP, operación)` → `HelixResponse`**
-
-Recibe lo que contestó el proveedor y lo traduce al idioma común. Necesita también
-la operación original porque a menudo no se puede interpretar una respuesta sin
-saber qué se preguntó.
-
-Sirve para **entender lo que llegó de vuelta**.
-
-**`encodeResponse(respuestaHelix, operación)` → respuestaHTTP**
-
-El inverso. Coge una respuesta en idioma común y la escribe en el formato de ese
-proveedor.
-
-Sirve para **devolverle al cliente algo que su SDK reconozca**. Es la última línea
-del proxy.
-
-**`encodeError(error)` → respuestaHTTP**
-
-Igual que el anterior pero para fallos: convierte un `HelixError` en el formato de
-error que ese dialecto usa.
-
-Sirve para que **el `catch` del cliente siga funcionando**. Sin esto se traducen
-bien las respuestas correctas y se rompen las malas.
-
-**`decodeStream(trozos)` → flujo de `HelixEvent`**
-
-Recibe los trozos que van llegando por la conexión abierta y los convierte en
-eventos del idioma común, uno a uno, a medida que llegan.
-
-**`encodeStream(eventos)` → trozos**
-
-El inverso: coge eventos del idioma común y los escribe en el formato de streaming
-de ese proveedor.
-
-### La simetría, en una frase
-
-Cuatro métodos, dos direcciones. **`decode*` traduce hacia el idioma común,
-`encode*` traduce desde el idioma común.** `*Request` es lo que va, `*Response` lo
-que vuelve.
+1. **It is the irreversible decision.** Everything else hangs off these types;
+   changing them later touches every dialect and every consumer.
+2. **It is a superset of the wire, not a simplification.** If the pivot cannot
+   express something a format can (`logprobs`, say), that something is lost
+   forever on the way through the centre, even when source and destination both
+   supported it. Ergonomics get solved in the `Helix` class, not by trimming the
+   IR.
 
 ---
 
-## 3. TRANSPORTS — los mensajeros
+## 2. DIALECTS — the translators
 
-**Qué es:** un transport sabe **dónde** está un proveedor y **cómo** identificarse
-ante él. Lleva el sobre; no lee la carta.
+**What it is:** a dialect knows how to speak **one** format (OpenAI's,
+Anthropic's, Gemini's) and translate it into the common language, in both
+directions.
 
-**Regla que lo define:** un transport no entiende de formatos. No sabe si dentro
-va OpenAI o Gemini. Solo añade la dirección y las llaves, y ejecuta la llamada.
+**The rule that defines it:** a dialect **never touches the network**. It knows no
+URLs and no API keys. It takes text in and gives text back. It is a pure function,
+which is why it gets tested against sample files, in milliseconds, with no
+credentials.
 
-Esta separación arregla el error de diseño de la v0.1: **Azure no es un formato
-distinto, es una dirección distinta**. Habla el mismo idioma que OpenAI, pero vive
-en otra URL y se autentica de otra forma. Lo mismo con Vertex respecto a Gemini.
+There are three, at full parity with none second-class: `dialects.openai`,
+`dialects.anthropic` and `dialects.gemini`. Anthropic did not exist in v0.1 and
+arrives as first-class support in the rewrite.
 
-Son: `OpenAITransport`, `AzureTransport`, `GeminiTransport`, `VertexTransport`,
-`AnthropicTransport` y `OpenAICompatibleTransport` (Groq, Ollama, OpenRouter…).
+### Its methods
 
-### Sus métodos
+**`decodeRequest(httpRequest)` → recognised operation**
 
-**`prepare(peticiónHTTP)` → peticiónHTTP**
+Takes a raw HTTP request (verb, path, body, query) and makes sense of it. Two jobs
+at once:
 
-Coge la petición que fabricó el dialecto y la completa con lo que le falta para
-poder viajar: la URL base, la cabecera de autenticación, la `api-version` si el
-proveedor la pide, el token si hay que renovarlo.
+1. It works out **what is being asked** by looking at the path:
+   `/v1/chat/completions` means "generate text", `/v1/files` means "upload a
+   file", `/v1/models` means "list models".
+2. It converts the body into the common language.
 
-Sirve para convertir una petición «genérica» en una petición dirigida a un
-endpoint concreto.
+Used to **come in**: it is the door through which Axium receives a client request.
 
-**`send(peticiónHTTP)` → respuestaHTTP**
+**`encodeRequest(operation)` → httpRequest**
 
-Hace la llamada y devuelve lo que contestó el servidor. Aquí, y solo aquí, hay red.
+The exact inverse. Takes an operation in the common language and builds the HTTP
+request that provider understands: verb, path, body and query.
 
-**`sendStream(peticiónHTTP)` → trozos**
+Used to **go out** towards the provider. This is where Gemini decides to put the
+model in the URL and OpenAI puts it in the body.
 
-Igual, pero deja la conexión abierta y va devolviendo los trozos a medida que
-llegan.
+**`decodeResponse(httpResponse, operation)` → `HelixResponse`**
 
-### Sus dos propiedades
+Takes what the provider answered and translates it into the common language. It
+also needs the original operation, because a response often cannot be interpreted
+without knowing what was asked.
 
-- **`dialect`** — dice qué idioma habla este endpoint. `AzureTransport` responde
-  `'openai'`. Es la pieza que conecta las dos categorías: indica qué traductor
-  emparejar con este mensajero.
-- **`capabilities`** — dice qué sabe hacer este endpoint (¿soporta ficheros?
-  ¿streaming?). Es un dato, no una llamada: se consulta sin gastar red.
+Used to **understand what came back**.
+
+**`encodeResponse(helixResponse, operation)` → httpResponse**
+
+The inverse. Takes a response in the common language and writes it in that
+provider's format.
+
+Used to **hand the client something its SDK recognises**. It is the proxy's last
+line.
+
+**`encodeError(error)` → httpResponse**
+
+Same as the previous one but for failures: converts a `HelixError` into the error
+format that dialect uses.
+
+It exists so that **the client's `catch` keeps working**. Without it, correct
+responses translate fine and failures break.
+
+**`decodeStream(chunks)` → stream of `HelixEvent`**
+
+Takes the chunks arriving over the open connection and converts them into
+common-language events, one at a time, as they arrive.
+
+**`encodeStream(events)` → chunks**
+
+The inverse: takes common-language events and writes them in that provider's
+streaming format.
+
+### The symmetry, in one sentence
+
+Four methods, two directions. **`decode*` translates towards the common language,
+`encode*` translates away from it.** `*Request` is what goes, `*Response` is what
+comes back.
 
 ---
 
-## 4. HELIX — el recepcionista
+## 3. TRANSPORTS — the couriers
 
-**Qué es:** la clase que se usa al escribir una aplicación normal, sin querer
-saber nada de lo anterior. Junta un traductor y un mensajero y ofrece métodos
-cómodos.
+**What it is:** a transport knows **where** a provider lives and **how** to
+identify itself to it. It carries the envelope; it does not read the letter.
+
+**The rule that defines it:** a transport understands nothing about formats. It has
+no idea whether OpenAI or Gemini is inside. It only adds the address and the keys,
+and makes the call.
+
+This split fixes v0.1's design mistake: **Azure is not a different format, it is a
+different address**. It speaks the same language as OpenAI but lives at another URL
+and authenticates differently. Same story for Vertex against Gemini.
+
+They are: `OpenAITransport`, `AzureTransport`, `GeminiTransport`,
+`VertexTransport`, `AnthropicTransport` and `OpenAICompatibleTransport` (Groq,
+Ollama, OpenRouter…).
+
+### Its methods
+
+**`prepare(httpRequest)` → httpRequest**
+
+Takes the request the dialect built and completes it with whatever it needs to
+travel: the base URL, the auth header, the `api-version` if the provider asks for
+one, a refreshed token if that is required.
+
+Used to turn a "generic" request into one addressed to a specific endpoint.
+
+**`send(httpRequest)` → httpResponse**
+
+Makes the call and returns what the server answered. Here, and only here, is there
+network.
+
+**`sendStream(httpRequest)` → chunks**
+
+The same, but it leaves the connection open and returns chunks as they arrive.
+
+### Its two properties
+
+- **`dialect`** — states which language this endpoint speaks. `AzureTransport`
+  answers `'openai'`. It is the piece that connects the two categories: it tells
+  you which translator to pair with this courier.
+- **`capabilities`** — states what this endpoint can do (does it support files?
+  streaming?). It is data, not a call: it can be read without spending network.
+
+---
+
+## 4. HELIX — the receptionist
+
+**What it is:** the class you use when writing an ordinary application and want to
+know nothing about the above. It pairs a translator with a courier and offers
+convenient methods.
 
 ```ts
 const helix = new Helix({ transport });
 ```
 
-**Qué hace por dentro, siempre lo mismo:** traduce la petición con
-`encodeRequest`, la completa con `prepare`, la envía con `send`, y traduce la
-respuesta con `decodeResponse`. Si algo falla, lo convierte en `HelixError`.
-Cuatro pasos, escondidos.
+**What it does inside, always the same:** translates the request with
+`encodeRequest`, completes it with `prepare`, sends it with `send`, and translates
+the response with `decodeResponse`. If anything fails, it converts it into a
+`HelixError`. Four steps, hidden.
 
-### `helix.responses` — generar texto
+### `helix.responses` — generating text
 
-- **`create(params)`** — envía la petición y espera. Devuelve la respuesta
-  completa. Es la llamada del 90 % de los casos.
-- **`stream(params)`** — envía la petición y devuelve los trozos a medida que
-  llegan, para recorrerlos con `for await`.
+- **`create(params)`** — sends the request and waits. Returns the complete
+  response. This is the call for 90 % of cases.
+- **`stream(params)`** — sends the request and returns the chunks as they arrive,
+  to be walked with `for await`.
 
-### `helix.files` — ficheros
+### `helix.files` — files
 
-- **`create({ file })`** — sube un fichero y devuelve su ficha con un `id`. Ese
-  `id` es lo que luego se menciona en una petición para que el modelo lo lea.
-- **`get(id)`** — consulta la ficha de un fichero ya subido (nombre, tamaño,
-  estado).
-- **`list()`** — lista los ficheros subidos.
-- **`delete(id)`** — lo borra.
+- **`create({ file })`** — uploads a file and returns its record with an `id`. That
+  `id` is what you later reference in a request so the model can read it.
+- **`get(id)`** — reads the record of an already uploaded file (name, size,
+  status).
+- **`list()`** — lists uploaded files.
+- **`delete(id)`** — deletes it.
 
-### `helix.models` — modelos
+### `helix.models` — models
 
-- **`list()`** — devuelve los modelos disponibles en ese proveedor, normalizados.
-- **`get(id)`** — devuelve la información de uno concreto.
+- **`list()`** — returns the models available on that provider, normalised.
+- **`get(id)`** — returns the details of a specific one.
 
-### `helix.test` — comprobación
+### `helix.test` — checking
 
-- **`connection()`** — comprueba si las credenciales y la URL funcionan. Devuelve
-  `true` o `false` y **nunca lanza**, para poder usarlo en un health check.
+- **`connection()`** — checks whether the credentials and URL work. Returns `true`
+  or `false` and **never throws**, so it can be used in a health check.
 
-### Sus propiedades
+### Its properties
 
-- **`transport`** — el mensajero que se le pasó, accesible.
-- **`capabilities`** — atajo a las capacidades del transport, sin gastar red.
+- **`transport`** — the courier it was given, accessible.
+- **`capabilities`** — a shortcut to the transport's capabilities, no network
+  spent.
 
 ---
 
-## Cómo encajan: los dos recorridos
+## How they fit: the two journeys
 
-**Cuando se programa una aplicación (SDK):** solo interviene el recepcionista.
-
-```
-app → Helix → [traductor: encodeRequest] → [mensajero: prepare + send]
-                                                     ↓
-app ← Helix ← [traductor: decodeResponse] ←──────────┘
-```
-
-**Cuando Axium hace de proxy:** no hay recepcionista, y aparecen los dos métodos
-que el SDK nunca usa.
+**When writing an application (SDK):** only the receptionist is involved.
 
 ```
-cliente (formato OpenAI)
-   → dialects.openai.decodeRequest     ← único sitio donde se usa
+app → Helix → [translator: encodeRequest] → [courier: prepare + send]
+                                                      ↓
+app ← Helix ← [translator: decodeResponse] ←──────────┘
+```
+
+**When Axium acts as a proxy:** there is no receptionist, and the two methods the
+SDK never uses come into play.
+
+```
+client (OpenAI format)
+   → dialects.openai.decodeRequest     ← the only place it is used
        → IR
    → dialects.gemini.encodeRequest
-       → mensajero: prepare + send
+       → courier: prepare + send
    → dialects.gemini.decodeResponse
        → IR
-   → dialects.openai.encodeResponse    ← único sitio donde se usa
-cliente recibe formato OpenAI
+   → dialects.openai.encodeResponse    ← the only place it is used
+client receives OpenAI format
 ```
 
-El traductor de Gemini nunca se enteró de que existía OpenAI. Ese es todo el
-diseño.
+Gemini's translator never learned that OpenAI exists. That is the whole design.
 
 ---
 
-## Resumen en una tabla
+## Summary table
 
-| Pieza | Sabe de | No sabe de | Toca red |
+| Piece | Knows about | Knows nothing about | Touches network |
 |---|---|---|---|
-| **core** | formas de datos | todo lo demás | no |
-| **dialects** | formatos de wire | URLs, credenciales, otros dialectos | **no** |
-| **transports** | URLs, credenciales | formatos de wire | **sí** |
-| **Helix** | juntar los dos | — | vía transport |
+| **core** | data shapes | everything else | no |
+| **dialects** | wire formats | URLs, credentials, other dialects | **no** |
+| **transports** | URLs, credentials | wire formats | **yes** |
+| **Helix** | pairing the two | — | via transport |

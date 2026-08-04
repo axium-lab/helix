@@ -1,0 +1,91 @@
+{
+  "models": [
+    {
+      "name": "models/gemini-3.1-pro-preview",
+      "version": "3.1",
+      "displayName": "Gemini 3.1 Pro Preview",
+      "description": "Most intelligent Gemini model.",
+      "inputTokenLimit": 1048576,
+      "outputTokenLimit": 65536,
+      "supportedGenerationMethods": [
+        "generateContent",
+        "countTokens",
+        "createCachedContent",
+        "batchGenerateContent"
+      ],
+      "temperature": 1,
+      "maxTemperature": 2,
+      "topP": 0.95,
+      "topK": 64,
+      "thinking": true
+    },
+    {
+      "name": "models/gemini-3.6-flash",
+      "version": "3.6",
+      "displayName": "Gemini 3.6 Flash",
+      "description": "Frontier-class model balancing capability and cost.",
+      "inputTokenLimit": 1048576,
+      "outputTokenLimit": 65536,
+      "supportedGenerationMethods": [
+        "generateContent",
+        "countTokens",
+        "createCachedContent",
+        "batchGenerateContent"
+      ],
+      "temperature": 1,
+      "maxTemperature": 2,
+      "topP": 0.95,
+      "topK": 64,
+      "thinking": true
+    },
+    {
+      "name": "models/gemini-3-flash-preview",
+      "version": "3.0",
+      "displayName": "Gemini 3 Flash Preview",
+      "description": "Fast general-purpose model.",
+      "inputTokenLimit": 1048576,
+      "outputTokenLimit": 65536,
+      "supportedGenerationMethods": [
+        "generateContent",
+        "countTokens",
+        "createCachedContent",
+        "batchGenerateContent"
+      ],
+      "temperature": 1,
+      "maxTemperature": 2,
+      "topP": 0.95,
+      "topK": 64
+    },
+    {
+      "name": "models/gemini-3.5-flash-lite",
+      "version": "3.5",
+      "displayName": "Gemini 3.5 Flash-Lite",
+      "description": "Low-latency, high-throughput model.",
+      "inputTokenLimit": 1048576,
+      "outputTokenLimit": 65536,
+      "supportedGenerationMethods": [
+        "generateContent",
+        "countTokens",
+        "createCachedContent",
+        "batchGenerateContent"
+      ],
+      "temperature": 1,
+      "maxTemperature": 2,
+      "topP": 0.95,
+      "topK": 64
+    },
+    {
+      "name": "models/gemini-embedding-001",
+      "version": "001",
+      "displayName": "Gemini Embedding 001",
+      "description": "Text embedding model.",
+      "inputTokenLimit": 2048,
+      "outputTokenLimit": 1,
+      "supportedGenerationMethods": [
+        "embedContent",
+        "batchEmbedContents",
+        "countTokens"
+      ]
+    }
+  ]
+}
