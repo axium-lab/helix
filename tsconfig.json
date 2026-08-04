@@ -1,0 +1,33 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "types": ["node"],
+
+    "strict": true,
+    // We parse third-party JSON constantly. Without this, `body.choices[0]` is
+    // typed as if it could never be missing, and dialects blow up at runtime.
+    "noUncheckedIndexedAccess": true,
+    // Makes `{ a?: string }` reject `{ a: undefined }`, keeping the distinction
+    // between "field absent" and "field present and null" honest — they mean
+    // different things on the providers' wire.
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+
+    // Forces explicit `import type`. This is what lets us type foreign wire
+    // formats with the official SDKs kept as devDependencies, without dragging
+    // them into runtime or the bundle.
+    "verbatimModuleSyntax": true,
+
+    "declaration": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "forceConsistentCasingInFileNames": true,
+    "noEmit": true
+  },
+  "include": ["src", "tests"],
+  "exclude": ["node_modules", "dist", "old_code"]
+}
