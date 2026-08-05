@@ -164,3 +164,73 @@ describe('gemini routes — round trip', () => {
     expect(matchRoute(method, path)).toEqual(match);
   });
 });
+
+describe('gemini routes — files', () => {
+  it('matches the upload path, which sits outside the versioned surface', () => {
+    // `/upload/v1beta/files` puts a segment *before* the version, so the usual
+    // version-stripping normaliser cannot reach it.
+    expect(matchRoute('POST', '/upload/v1beta/files')).toEqual({
+      operation: 'files.create',
+      surface: 'gemini.files',
+    });
+    expect(
+      matchRoute('POST', '/upload/v1beta/files?uploadType=resumable'),
+    ).toEqual({ operation: 'files.create', surface: 'gemini.files' });
+  });
+
+  it('keeps the files/ prefix, unlike model ids', () => {
+    // A file id is opaque — `file-…` on OpenAI, `files/…` here, `gs://…` on Vertex
+    // — so the prefixed form is canonical and nothing should parse it.
+    expect(matchRoute('GET', '/v1beta/files/abc123')).toEqual({
+      operation: 'files.get',
+      surface: 'gemini.files',
+      fileId: 'files/abc123',
+    });
+    expect(matchRoute('DELETE', '/v1beta/files/abc123')).toEqual({
+      operation: 'files.delete',
+      surface: 'gemini.files',
+      fileId: 'files/abc123',
+    });
+  });
+
+  it('matches the listing', () => {
+    expect(matchRoute('GET', '/v1beta/files')).toEqual({
+      operation: 'files.list',
+      surface: 'gemini.files',
+    });
+  });
+
+  it('strips the prefix when building a path, and restores it when reading', () => {
+    const match: RouteMatch = {
+      operation: 'files.get',
+      surface: 'gemini.files',
+      fileId: 'files/abc123',
+    };
+    const { method, path } = routeFor(match);
+
+    expect(path).toBe('/v1beta/files/abc123');
+    expect(matchRoute(method, path)).toEqual(match);
+  });
+
+  it('round-trips the four verbs', () => {
+    const cases: RouteMatch[] = [
+      { operation: 'files.create', surface: 'gemini.files' },
+      { operation: 'files.list', surface: 'gemini.files' },
+      { operation: 'files.get', surface: 'gemini.files', fileId: 'files/x' },
+      { operation: 'files.delete', surface: 'gemini.files', fileId: 'files/x' },
+    ];
+    for (const match of cases) {
+      const { method, path } = routeFor(match);
+      expect(matchRoute(method, path)).toEqual(match);
+    }
+  });
+
+  it('does not confuse a file path with a model path', () => {
+    expect(matchRoute('GET', '/v1beta/models/gemini-3.6-flash')).toMatchObject({
+      operation: 'models.get',
+    });
+    expect(matchRoute('GET', '/v1beta/files/abc')).toMatchObject({
+      operation: 'files.get',
+    });
+  });
+});

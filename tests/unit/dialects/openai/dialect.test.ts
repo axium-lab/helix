@@ -217,14 +217,32 @@ describe('openai dialect — declared gaps fail loudly', () => {
     expect(decoded.models.map((m) => m.id)).toContain('gpt-4o-mini');
   });
 
-  it('refuses a files operation, which has no routes yet', () => {
-    // Still loud rather than silently wrong — the remaining gap.
+  it('routes the files operations that need no body', () => {
+    expect(
+      openaiDialect.decodeRequest({ method: 'GET', path: '/v1/files' }),
+    ).toMatchObject({ operation: 'files.list' });
+
+    expect(
+      openaiDialect.decodeRequest({ method: 'GET', path: '/v1/files/file-abc' }),
+    ).toMatchObject({ operation: 'files.get', fileId: 'file-abc' });
+
+    expect(
+      openaiDialect.decodeRequest({
+        method: 'DELETE',
+        path: '/v1/files/file-abc',
+      }),
+    ).toMatchObject({ operation: 'files.delete', fileId: 'file-abc' });
+  });
+
+  it('refuses to decode an upload body, which is not implemented yet', () => {
+    // Routed but not parsed: turning a multipart body back into FilesCreateParams
+    // is the next phase. Loud rather than silently wrong.
     try {
       openaiDialect.decodeRequest({ method: 'POST', path: '/v1/files' });
       expect.unreachable('should have thrown');
     } catch (err) {
       expect(isHelixError(err)).toBe(true);
-      if (isHelixError(err)) expect(err.category).toBe('not_found');
+      if (isHelixError(err)) expect(err.message).toContain('not implemented');
     }
   });
 

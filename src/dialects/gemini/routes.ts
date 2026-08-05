@@ -24,7 +24,11 @@ export type RouteMatch =
       stream: boolean;
     }
   | { operation: 'models.list'; surface: 'gemini.models' }
-  | { operation: 'models.get'; surface: 'gemini.models'; model: string };
+  | { operation: 'models.get'; surface: 'gemini.models'; model: string }
+  | { operation: 'files.create'; surface: 'gemini.files' }
+  | { operation: 'files.list'; surface: 'gemini.files' }
+  | { operation: 'files.get'; surface: 'gemini.files'; fileId: string }
+  | { operation: 'files.delete'; surface: 'gemini.files'; fileId: string };
 
 const API_VERSION = 'v1beta';
 /** Google's custom-method separator: `resource:verb`. */
@@ -63,8 +67,41 @@ export function stripModelPrefix(model: string): string {
   return model.startsWith('models/') ? model.slice('models/'.length) : model;
 }
 
+/**
+ * File ids have the same shape problem as models: `files/abc123` on the wire, a
+ * bare segment in the path.
+ *
+ * Unlike models, the **prefixed form is canonical** and the IR keeps it. A file id
+ * is opaque — `file-…` on OpenAI, `files/…` here, `gs://…` on Vertex — so nothing
+ * should ever parse it, and normalising it away would only invite that.
+ */
+export function stripFilePrefix(fileId: string): string {
+  return fileId.startsWith('files/') ? fileId.slice('files/'.length) : fileId;
+}
+
+/**
+ * Uploads live outside the versioned API surface.
+ *
+ * `/upload/v1beta/files` puts a segment **before** the version, which is why the
+ * normaliser below cannot reach it and it is matched separately.
+ */
+const UPLOAD_PATH = `/upload/${API_VERSION}/files`;
+
 export function matchRoute(method: HttpMethod, path: string): RouteMatch | null {
+  // Checked before normalising: the upload path carries a segment ahead of the
+  // version, so stripping the version would not leave anything recognisable.
+  if (method === 'POST' && stripQuery(path).startsWith(UPLOAD_PATH)) {
+    return { operation: 'files.create', surface: 'gemini.files' };
+  }
+
   const p = normalize(path);
+
+  if (method === 'DELETE') {
+    const fileId = idAfter(p, '/files/');
+    return fileId
+      ? { operation: 'files.delete', surface: 'gemini.files', fileId }
+      : null;
+  }
 
   if (method === 'POST') {
     if (!p.startsWith('/models/')) return null;
@@ -101,14 +138,38 @@ export function matchRoute(method: HttpMethod, path: string): RouteMatch | null 
     if (p === '/models') {
       return { operation: 'models.list', surface: 'gemini.models' };
     }
+    if (p === '/files') {
+      return { operation: 'files.list', surface: 'gemini.files' };
+    }
     const model = p.startsWith('/models/') ? p.slice('/models/'.length) : '';
     if (model && !model.includes('/') && !model.includes(VERB_SEPARATOR)) {
       return { operation: 'models.get', surface: 'gemini.models', model };
+    }
+    const fileId = idAfter(p, '/files/');
+    if (fileId) {
+      return { operation: 'files.get', surface: 'gemini.files', fileId };
     }
     return null;
   }
 
   return null;
+}
+
+function stripQuery(path: string): string {
+  return path.split('?')[0] ?? '';
+}
+
+/**
+ * The file id after a prefix, restored to its canonical `files/…` form.
+ *
+ * Returns `''` for a nested path, so a future `/files/{id}:download` is not
+ * mistaken for a lookup.
+ */
+function idAfter(path: string, prefix: string): string {
+  if (!path.startsWith(prefix)) return '';
+  const id = path.slice(prefix.length);
+  if (id === '' || id.includes('/') || id.includes(VERB_SEPARATOR)) return '';
+  return `files/${id}`;
 }
 
 /**
@@ -142,6 +203,23 @@ export function routeFor(match: RouteMatch): {
       return {
         method: 'GET',
         path: `${base}/models/${stripModelPrefix(match.model)}`,
+      };
+
+    case 'files.create':
+      // The transport turns this into the two-step resumable exchange Gemini
+      // requires; the dialect only names the endpoint.
+      return { method: 'POST', path: UPLOAD_PATH };
+    case 'files.list':
+      return { method: 'GET', path: `${base}/files` };
+    case 'files.get':
+      return {
+        method: 'GET',
+        path: `${base}/files/${stripFilePrefix(match.fileId)}`,
+      };
+    case 'files.delete':
+      return {
+        method: 'DELETE',
+        path: `${base}/files/${stripFilePrefix(match.fileId)}`,
       };
   }
 }

@@ -51,7 +51,6 @@ describe('openai routes — matching', () => {
     // null rather than throwing: decodeRequest turns it into a not_found error,
     // but a router probing for ownership wants a boolean.
     expect(matchRoute('POST', '/v1/embeddings')).toBeNull();
-    expect(matchRoute('POST', '/v1/files')).toBeNull();
     expect(matchRoute('GET', '/v1/nope')).toBeNull();
     expect(matchRoute('DELETE', '/v1/models/gpt-4o')).toBeNull();
     // A Gemini path must not be claimed by the OpenAI dialect.
@@ -90,6 +89,48 @@ describe('openai routes — round trip', () => {
     // what makes the round trip above exact.
     for (const match of cases) {
       expect(routeFor(match).path.startsWith('/v1/')).toBe(true);
+    }
+  });
+});
+
+describe('openai routes — files', () => {
+  it('matches the four verbs', () => {
+    expect(matchRoute('POST', '/v1/files')).toEqual({
+      operation: 'files.create',
+      surface: 'openai.files',
+    });
+    expect(matchRoute('GET', '/v1/files')).toEqual({
+      operation: 'files.list',
+      surface: 'openai.files',
+    });
+    expect(matchRoute('GET', '/v1/files/file-abc123')).toEqual({
+      operation: 'files.get',
+      surface: 'openai.files',
+      fileId: 'file-abc123',
+    });
+    expect(matchRoute('DELETE', '/v1/files/file-abc123')).toEqual({
+      operation: 'files.delete',
+      surface: 'openai.files',
+      fileId: 'file-abc123',
+    });
+  });
+
+  it('does not claim the download endpoint', () => {
+    // `/files/{id}/content` is a different operation we do not model. Matching it
+    // as a lookup would answer the wrong thing rather than a clean 404.
+    expect(matchRoute('GET', '/v1/files/file-abc/content')).toBeNull();
+  });
+
+  it('round-trips through routeFor', () => {
+    const cases: RouteMatch[] = [
+      { operation: 'files.create', surface: 'openai.files' },
+      { operation: 'files.list', surface: 'openai.files' },
+      { operation: 'files.get', surface: 'openai.files', fileId: 'file-x' },
+      { operation: 'files.delete', surface: 'openai.files', fileId: 'file-x' },
+    ];
+    for (const match of cases) {
+      const { method, path } = routeFor(match);
+      expect(matchRoute(method, path)).toEqual(match);
     }
   });
 });

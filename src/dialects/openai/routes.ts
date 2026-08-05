@@ -23,7 +23,11 @@ export type RouteMatch =
       surface: Extract<WireSurface, 'openai.chat' | 'openai.responses'>;
     }
   | { operation: 'models.list'; surface: 'openai.models' }
-  | { operation: 'models.get'; surface: 'openai.models'; model: string };
+  | { operation: 'models.get'; surface: 'openai.models'; model: string }
+  | { operation: 'files.create'; surface: 'openai.files' }
+  | { operation: 'files.list'; surface: 'openai.files' }
+  | { operation: 'files.get'; surface: 'openai.files'; fileId: string }
+  | { operation: 'files.delete'; surface: 'openai.files'; fileId: string };
 
 const API_VERSION = 'v1';
 
@@ -65,6 +69,9 @@ export function matchRoute(method: HttpMethod, path: string): RouteMatch | null 
     if (p === '/responses') {
       return { operation: 'responses.create', surface: 'openai.responses' };
     }
+    if (p === '/files') {
+      return { operation: 'files.create', surface: 'openai.files' };
+    }
     return null;
   }
 
@@ -72,16 +79,43 @@ export function matchRoute(method: HttpMethod, path: string): RouteMatch | null 
     if (p === '/models') {
       return { operation: 'models.list', surface: 'openai.models' };
     }
-    // Model ids contain no slashes on OpenAI (unlike Gemini's `models/x`), so a
-    // single trailing segment is the whole id.
+    if (p === '/files') {
+      return { operation: 'files.list', surface: 'openai.files' };
+    }
+    // Ids contain no slashes on OpenAI (unlike Gemini's `models/x` and `files/x`),
+    // so a single trailing segment is the whole id.
     const model = p.startsWith('/models/') ? p.slice('/models/'.length) : '';
     if (model && !model.includes('/')) {
       return { operation: 'models.get', surface: 'openai.models', model };
+    }
+    const fileId = idAfter(p, '/files/');
+    if (fileId) {
+      return { operation: 'files.get', surface: 'openai.files', fileId };
+    }
+    return null;
+  }
+
+  if (method === 'DELETE') {
+    const fileId = idAfter(p, '/files/');
+    if (fileId) {
+      return { operation: 'files.delete', surface: 'openai.files', fileId };
     }
     return null;
   }
 
   return null;
+}
+
+/**
+ * The id after a prefix, or `''` when the path does not match.
+ *
+ * Rejects nested paths, so `/files/{id}/content` — the download endpoint, which is
+ * a different operation we do not model — is not mistaken for a file lookup.
+ */
+function idAfter(path: string, prefix: string): string {
+  if (!path.startsWith(prefix)) return '';
+  const id = path.slice(prefix.length);
+  return id !== '' && !id.includes('/') ? id : '';
 }
 
 /**
@@ -115,5 +149,13 @@ export function routeFor(
       return { method: 'GET', path: `${base}/models` };
     case 'models.get':
       return { method: 'GET', path: `${base}/models/${match.model}` };
+    case 'files.create':
+      return { method: 'POST', path: `${base}/files` };
+    case 'files.list':
+      return { method: 'GET', path: `${base}/files` };
+    case 'files.get':
+      return { method: 'GET', path: `${base}/files/${match.fileId}` };
+    case 'files.delete':
+      return { method: 'DELETE', path: `${base}/files/${match.fileId}` };
   }
 }
