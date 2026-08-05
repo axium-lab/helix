@@ -15,8 +15,14 @@
 export { HelixObject } from './object.js';
 export type { HelixObjectKind } from './object.js';
 
-export { normalizeHeaders } from './wire.js';
-export type { HttpMethod, WireRequest, WireResponse } from './wire.js';
+export { normalizeHeaders, isMultipartBody } from './wire.js';
+export type {
+  HttpMethod,
+  WireRequest,
+  WireResponse,
+  MultipartBody,
+  MultipartPart,
+} from './wire.js';
 
 export type { DialectName, WireSurface, RequestSource } from './surface.js';
 
