@@ -320,11 +320,40 @@ describe('Helix — test.connection', () => {
 describe('Helix — declared gaps', () => {
   const helix = new Helix({ transport: new OpenAITransport({ apiKey: 'k' }) });
 
-  it('rejects files.* with an explanation', async () => {
-    await expect(helix.files.list()).rejects.toThrow(/not implemented/);
-    await expect(
-      helix.files.create({ file: 'x', filename: 'a.txt' }),
-    ).rejects.toThrow(/not implemented/);
+  it('uploads a file through the SDK', async () => {
+    const fetchImpl = respondWith({
+      id: 'file-abc',
+      object: 'file',
+      bytes: 11,
+      created_at: 1754300000,
+      filename: 'note.txt',
+      purpose: 'user_data',
+      status: 'processed',
+    });
+
+    const uploaded = await new Helix({
+      transport: new OpenAITransport({
+        apiKey: 'k',
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      }),
+    }).files.create({
+      file: new TextEncoder().encode('hello world'),
+      filename: 'note.txt',
+      mime_type: 'text/plain',
+    });
+
+    expect(uploaded.id).toBe('file-abc');
+    expect(uploaded.status).toBe('ready');
+    expect(uploaded.bytes).toBe(11);
+
+    // The transport built a real FormData and dropped the JSON content type.
+    const init = fetchImpl.mock.calls[0]?.[1] as unknown as {
+      body: FormData;
+      headers: Record<string, string>;
+    };
+    expect(init.body).toBeInstanceOf(FormData);
+    expect('content-type' in init.headers).toBe(false);
+    expect(init.body.get('purpose')).toBe('user_data');
   });
 
   it('streams through the SDK without touching the network in a unit test', async () => {

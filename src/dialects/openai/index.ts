@@ -42,6 +42,16 @@ import {
   encodeModelList,
   encodeModelGet,
 } from './models.js';
+import {
+  decodeFileObject,
+  decodeFileList,
+  decodeFileDelete,
+  decodeUploadBody,
+  encodeUploadBody,
+  encodeFileObject,
+  encodeFileList,
+  encodeFileDelete,
+} from './files.js';
 import { decodeChatStream, decodeResponsesStream } from './stream.js';
 import {
   encodeChatStream,
@@ -118,12 +128,11 @@ export const openaiDialect: Dialect = {
       case 'files.delete':
         return { operation: 'files.delete', fileId: match.fileId, source };
       case 'files.create':
-        throw new HelixError({
-          category: 'server_error',
-          message:
-            'Decoding a file upload is not implemented yet: the multipart body is not parsed back into FilesCreateParams.',
-          provider: PROVIDER,
-        });
+        return {
+          operation: 'files.create',
+          file: decodeUploadBody(req.body),
+          source,
+        };
       default:
         break;
     }
@@ -160,6 +169,34 @@ export const openaiDialect: Dialect = {
       };
     }
 
+    if (op.operation === 'files.create') {
+      return {
+        wire: {
+          ...routeFor({ operation: 'files.create', surface: 'openai.files' }),
+          // No content-type: the transport sets it along with the boundary when it
+          // builds the FormData, and a stale one would break the upload.
+          body: encodeUploadBody(op.file),
+        },
+        warnings: [],
+      };
+    }
+    if (op.operation === 'files.list') {
+      return {
+        wire: routeFor({ operation: 'files.list', surface: 'openai.files' }),
+        warnings: [],
+      };
+    }
+    if (op.operation === 'files.get' || op.operation === 'files.delete') {
+      return {
+        wire: routeFor({
+          operation: op.operation,
+          surface: 'openai.files',
+          fileId: op.fileId,
+        }),
+        warnings: [],
+      };
+    }
+
     // Everything past the model routes must be a generation request.
     requireGeneration(op);
 
@@ -189,6 +226,14 @@ export const openaiDialect: Dialect = {
         return { operation: 'models.list', models: decodeModelList(res) };
       case 'models.get':
         return { operation: 'models.get', model: decodeModelGet(res) };
+      case 'files.create':
+        return { operation: 'files.create', file: decodeFileObject(res) };
+      case 'files.get':
+        return { operation: 'files.get', file: decodeFileObject(res) };
+      case 'files.list':
+        return { operation: 'files.list', files: decodeFileList(res) };
+      case 'files.delete':
+        return { operation: 'files.delete', deleted: decodeFileDelete(res) };
       default:
         requireGeneration(op);
         return {
@@ -206,6 +251,13 @@ export const openaiDialect: Dialect = {
         return encodeModelList(res.models);
       case 'models.get':
         return encodeModelGet(res.model);
+      case 'files.create':
+      case 'files.get':
+        return encodeFileObject(res.file);
+      case 'files.list':
+        return encodeFileList(res.files);
+      case 'files.delete':
+        return encodeFileDelete(res.deleted);
       default: {
         const { response } = expectOperation(res, 'responses.create', PROVIDER);
         // The surface the *client* used, not the one we called upstream — this is
