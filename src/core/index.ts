@@ -20,6 +20,9 @@ export type { HttpMethod, WireRequest, WireResponse } from './wire.js';
 
 export type { DialectName, WireSurface, RequestSource } from './surface.js';
 
+export { FULL_CAPABILITIES } from './capabilities.js';
+export type { Capabilities } from './capabilities.js';
+
 export type {
   HelixRequest,
   HelixRole,
