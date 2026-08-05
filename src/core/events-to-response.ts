@@ -156,9 +156,18 @@ export class ResponseAccumulator {
     };
   }
 
+  /**
+   * Derived from the data, not from having seen a terminal event.
+   *
+   * Knowing *why* generation stopped is what makes a response finished — and it is
+   * the only workable rule, because a dialect builds the response it puts inside
+   * `response.done`, so at that moment no terminal event has been pushed yet.
+   * Keying off `finished` would make every streamed response report
+   * `in_progress` forever.
+   */
   private buildStatus(): HelixResponseStatus {
     if (this.failed) return 'failed';
-    if (!this.finished) return 'in_progress';
+    if (this.finishReason === null) return 'in_progress';
     // Same rule as the non-streaming decoders: stopped early is `incomplete`.
     if (
       this.finishReason === 'max_tokens' ||
@@ -193,7 +202,8 @@ export class ResponseAccumulator {
           id: message.id,
           role: 'assistant',
           content: parts,
-          status: this.finished ? 'completed' : 'in_progress',
+          // Same signal as the response status: a finish reason means done.
+          status: this.finishReason === null ? 'in_progress' : 'completed',
         });
       }
     }

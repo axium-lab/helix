@@ -228,16 +228,26 @@ describe('openai dialect — declared gaps fail loudly', () => {
     }
   });
 
-  it('throws on streaming rather than yielding an empty stream', async () => {
+  it('still produces a terminal event for an empty stream', async () => {
+    // A connection that opened and closed with nothing in it. The consumer gets a
+    // response saying so rather than an iterable that ends silently.
     const op = openaiDialect.decodeRequest(
       chatRequest({ model: 'm', messages: [], stream: true }),
     );
     expect(op.operation === 'responses.create' && op.stream).toBe(true);
 
-    await expect(async () => {
-      for await (const _ of openaiDialect.decodeStream((async function* () {})(), op)) {
-        // unreachable
-      }
-    }).rejects.toThrow(/not implemented/);
+    const events = [];
+    for await (const event of openaiDialect.decodeStream(
+      (async function* () {})(),
+      op,
+    )) {
+      events.push(event);
+    }
+
+    expect(events).toHaveLength(1);
+    expect(events[0]?.type).toBe('response.done');
+    if (events[0]?.type !== 'response.done') return;
+    expect(events[0].response.status).toBe('in_progress');
+    expect(events[0].response.output_text).toBe('');
   });
 });

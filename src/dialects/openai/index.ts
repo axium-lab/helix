@@ -42,6 +42,7 @@ import {
   encodeModelList,
   encodeModelGet,
 } from './models.js';
+import { decodeChatStream, decodeResponsesStream } from './stream.js';
 import { PROVIDER } from './shared.js';
 
 type OpenAISurface = 'openai.chat' | 'openai.responses';
@@ -197,13 +198,13 @@ export const openaiDialect: Dialect = {
     }
   },
 
-  // eslint-disable-next-line require-yield
-  async *decodeStream(): AsyncIterable<HelixEvent> {
-    throw new HelixError({
-      category: 'server_error',
-      message: 'Streaming is not implemented for the openai dialect yet.',
-      provider: PROVIDER,
-    });
+  decodeStream(
+    chunks: AsyncIterable<Uint8Array>,
+    op: DecodedRequest,
+  ): AsyncIterable<HelixEvent> {
+    return isResponsesSurface(op.source.surface)
+      ? decodeResponsesStream(chunks, op)
+      : decodeChatStream(chunks, op);
   },
 
   // eslint-disable-next-line require-yield
