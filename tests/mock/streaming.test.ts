@@ -6,6 +6,9 @@ import {
   parseSse,
 } from '../../src/transports/index.js';
 import type { SseFrame } from '../../src/transports/index.js';
+import { Helix } from '../../src/sdk/index.js';
+import { eventsToResponse } from '../../src/core/index.js';
+import type { HelixEvent } from '../../src/core/index.js';
 import { MOCK, SKIP_MOCK, NETWORK_TIMEOUT_MS } from '../helpers/mock-server.js';
 import { generation } from '../helpers/ir.js';
 
@@ -297,4 +300,220 @@ describe.skipIf(SKIP_MOCK)('SSE streaming against llm-mock', () => {
       NETWORK_TIMEOUT_MS,
     );
   });
+});
+
+/**
+ * The full streaming path against a live server.
+ *
+ * The tiers above exercise the transport and the SSE parser; this one goes through
+ * the dialects and the SDK, so a decoder that only works on captured fixtures fails
+ * here.
+ */
+describe.skipIf(SKIP_MOCK)('streaming through Helix', () => {
+  const openaiHelix = () =>
+    new Helix({
+      transport: new OpenAICompatibleTransport({
+        baseUrl: MOCK.openaiBaseUrl,
+        apiKey: MOCK.apiKey,
+      }),
+    });
+
+  const geminiHelix = () =>
+    new Helix({
+      transport: new GeminiTransport({
+        apiKey: MOCK.apiKey,
+        baseUrl: MOCK.geminiBaseUrl,
+      }),
+    });
+
+  const PROMPT = {
+    instructions: 'Be brief.',
+    input: [
+      {
+        role: 'user' as const,
+        content: [
+          { type: 'input_text' as const, text: 'Say hello in three words' },
+        ],
+      },
+    ],
+  };
+
+  it(
+    'streams events from OpenAI and assembles them',
+    async () => {
+      const events: HelixEvent[] = [];
+      for await (const event of openaiHelix().responses.stream({
+        ...PROMPT,
+        model: 'gpt-4o-mini',
+      })) {
+        events.push(event);
+      }
+
+      expect(events[0]?.type).toBe('response.start');
+      expect(events.filter((e) => e.type === 'content.delta').length)
+        .toBeGreaterThan(0);
+
+      const done = events[events.length - 1];
+      expect(done?.type).toBe('response.done');
+      if (done?.type !== 'response.done') return;
+      expect(done.response.output_text).toContain('Say hello in three words');
+      expect(done.response.status).toBe('completed');
+    },
+    NETWORK_TIMEOUT_MS,
+  );
+
+  it(
+    'streams events from Gemini and assembles them',
+    async () => {
+      const res = await eventsToResponse(
+        geminiHelix().responses.stream({
+          ...PROMPT,
+          model: 'gemini-3.6-flash',
+        }),
+        'gemini',
+      );
+
+      expect(res.output_text).toContain('Say hello in three words');
+      expect(res.finish_reason).toBe('end_turn');
+      expect(res.usage.total_tokens).toBeGreaterThan(0);
+    },
+    NETWORK_TIMEOUT_MS,
+  );
+
+  it(
+    'agrees with the non-streaming path on the same server',
+    async () => {
+      // The strongest end-to-end check available: two different wire protocols
+      // against one provider must produce the same answer.
+      const helix = openaiHelix();
+      const params = { ...PROMPT, model: 'gpt-4o-mini' };
+
+      const [streamed, waited] = await Promise.all([
+        eventsToResponse(helix.responses.stream(params), 'openai'),
+        helix.responses.create(params),
+      ]);
+
+      expect(streamed.output_text).toBe(waited.output_text);
+      expect(streamed.finish_reason).toBe(waited.finish_reason);
+      expect(streamed.status).toBe(waited.status);
+      expect(streamed.model).toBe(waited.model);
+    },
+    NETWORK_TIMEOUT_MS,
+  );
+
+  it(
+    'streams the responses surface too',
+    async () => {
+      // Same dialect, a completely different event vocabulary on the wire.
+      const op = openaiDialect.decodeRequest({
+        method: 'POST',
+        path: '/v1/responses',
+        body: { model: 'gpt-4o-mini', input: 'Say hello in three words', stream: true },
+      });
+      const { wire } = openaiDialect.encodeRequest(op);
+      const transport = new OpenAICompatibleTransport({
+        baseUrl: MOCK.openaiBaseUrl,
+        apiKey: MOCK.apiKey,
+      });
+
+      const res = await eventsToResponse(
+        openaiDialect.decodeStream(transport.sendStream(wire), op),
+        'openai',
+      );
+
+      expect(res.output_text).toContain('Say hello in three words');
+      expect(res.id).toMatch(/^resp_/);
+    },
+    NETWORK_TIMEOUT_MS,
+  );
+});
+
+describe.skipIf(SKIP_MOCK)('streaming proxy over real HTTP', () => {
+  it(
+    'serves an OpenAI client from a live Gemini stream',
+    async () => {
+      // The whole point of the project, streaming: a client speaking one format,
+      // a provider speaking another, over a real connection.
+      const inbound = {
+        method: 'POST' as const,
+        path: '/v1/chat/completions',
+        body: {
+          model: 'gemini-3.6-flash',
+          messages: [{ role: 'user', content: 'Say hello in three words' }],
+          stream: true,
+        },
+      };
+
+      const decoded = openaiDialect.decodeRequest(inbound);
+      const { wire } = geminiDialect.encodeRequest(decoded);
+      expect(wire.query).toEqual({ alt: 'sse' });
+
+      const upstream = new GeminiTransport({
+        apiKey: MOCK.apiKey,
+        baseUrl: MOCK.geminiBaseUrl,
+      }).sendStream(wire);
+
+      // Gemini bytes → IR events → OpenAI bytes.
+      const events = geminiDialect.decodeStream(upstream, decoded);
+      const outbound = openaiDialect.encodeStream(events, decoded);
+
+      const frames: string[] = [];
+      for await (const frame of parseSse(outbound)) frames.push(frame.data);
+
+      // The client sees OpenAI's own conventions, start to finish.
+      expect(frames[frames.length - 1]).toBe('[DONE]');
+      const first = JSON.parse(frames[0] ?? '{}');
+      expect(first.object).toBe('chat.completion.chunk');
+      expect(first.choices[0].delta.role).toBe('assistant');
+
+      const text = frames
+        .filter((f) => f !== '[DONE]')
+        .map((f) => JSON.parse(f) as Record<string, any>)
+        .map((c) => c.choices?.[0]?.delta?.content ?? '')
+        .join('');
+      expect(text).toContain('Say hello in three words');
+    },
+    NETWORK_TIMEOUT_MS,
+  );
+
+  it(
+    'serves a Gemini client from a live OpenAI stream',
+    async () => {
+      const decoded = geminiDialect.decodeRequest({
+        method: 'POST',
+        path: '/v1beta/models/gpt-4o-mini:streamGenerateContent',
+        body: {
+          contents: [
+            { role: 'user', parts: [{ text: 'Say hello in three words' }] },
+          ],
+        },
+      });
+      const { wire } = openaiDialect.encodeRequest(decoded);
+
+      const upstream = new OpenAICompatibleTransport({
+        baseUrl: MOCK.openaiBaseUrl,
+        apiKey: MOCK.apiKey,
+      }).sendStream(wire);
+
+      const outbound = geminiDialect.encodeStream(
+        openaiDialect.decodeStream(upstream, decoded),
+        decoded,
+      );
+
+      const payloads: Record<string, any>[] = [];
+      for await (const frame of parseSse(outbound)) {
+        payloads.push(JSON.parse(frame.data));
+      }
+
+      const text = payloads
+        .map((p) => p.candidates?.[0]?.content?.parts?.[0]?.text ?? '')
+        .join('');
+      expect(text).toContain('Say hello in three words');
+      // Gemini's terminator: a frame carrying a finishReason, no sentinel.
+      expect(payloads[payloads.length - 1]?.candidates[0].finishReason).toBe(
+        'STOP',
+      );
+    },
+    NETWORK_TIMEOUT_MS,
+  );
 });
