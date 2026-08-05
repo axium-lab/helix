@@ -6,4 +6,32 @@
  * dialects, not dialects of their own.
  */
 
+import {
+  OpenAITransport,
+  OpenAICompatibleTransport,
+} from './openai.js';
+import type {
+  OpenAITransportConfig,
+  OpenAICompatibleTransportConfig,
+} from './openai.js';
+
 export type { Transport } from './transport.js';
+export { HttpTransport } from './base.js';
+export type { HttpTransportConfig } from './base.js';
+
+export { OpenAITransport, OpenAICompatibleTransport };
+export type { OpenAITransportConfig, OpenAICompatibleTransportConfig };
+
+export { parseSse } from './sse.js';
+export type { SseFrame } from './sse.js';
+export { resolveUrl, DEFAULT_TIMEOUT_MS } from './http.js';
+
+/**
+ * Factory sugar over the classes, for when the shorter form reads better at the
+ * call site. Exactly equivalent — `transports.openai(c)` is `new OpenAITransport(c)`.
+ */
+export const transports = {
+  openai: (config: OpenAITransportConfig) => new OpenAITransport(config),
+  openaiCompatible: (config: OpenAICompatibleTransportConfig) =>
+    new OpenAICompatibleTransport(config),
+} as const;
