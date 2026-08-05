@@ -32,6 +32,16 @@ import {
   encodeModelList,
   encodeModelGet,
 } from './models.js';
+import {
+  decodeFileObject,
+  decodeFileList,
+  decodeFileDelete,
+  decodeUploadBody,
+  encodeUploadBody,
+  encodeFileObject,
+  encodeFileList,
+  encodeFileDelete,
+} from './files.js';
 import { decodeGenerateStream } from './stream.js';
 import { encodeGenerateStream } from './stream.encode.js';
 import { PROVIDER } from './shared.js';
@@ -80,12 +90,11 @@ export const geminiDialect: Dialect = {
       case 'files.delete':
         return { operation: 'files.delete', fileId: match.fileId, source };
       case 'files.create':
-        throw new HelixError({
-          category: 'server_error',
-          message:
-            'Decoding a file upload is not implemented yet: the multipart body is not parsed back into FilesCreateParams.',
-          provider: PROVIDER,
-        });
+        return {
+          operation: 'files.create',
+          file: decodeUploadBody(req.body),
+          source,
+        };
       default:
         break;
     }
@@ -113,6 +122,33 @@ export const geminiDialect: Dialect = {
           operation: 'models.get',
           surface: 'gemini.models',
           model: op.model,
+        }),
+        warnings: [],
+      };
+    }
+
+    if (op.operation === 'files.create') {
+      const { body, warnings } = encodeUploadBody(op.file, opts);
+      return {
+        wire: {
+          ...routeFor({ operation: 'files.create', surface: 'gemini.files' }),
+          body,
+        },
+        warnings,
+      };
+    }
+    if (op.operation === 'files.list') {
+      return {
+        wire: routeFor({ operation: 'files.list', surface: 'gemini.files' }),
+        warnings: [],
+      };
+    }
+    if (op.operation === 'files.get' || op.operation === 'files.delete') {
+      return {
+        wire: routeFor({
+          operation: op.operation,
+          surface: 'gemini.files',
+          fileId: op.fileId,
         }),
         warnings: [],
       };
@@ -148,6 +184,19 @@ export const geminiDialect: Dialect = {
         return { operation: 'models.list', models: decodeModelList(res) };
       case 'models.get':
         return { operation: 'models.get', model: decodeModelGet(res) };
+      case 'files.create':
+        return { operation: 'files.create', file: decodeFileObject(res) };
+      case 'files.get':
+        return { operation: 'files.get', file: decodeFileObject(res) };
+      case 'files.list':
+        return { operation: 'files.list', files: decodeFileList(res) };
+      case 'files.delete':
+        // Gemini answers with an empty body, so the id comes from the request —
+        // the only place it exists.
+        return {
+          operation: 'files.delete',
+          deleted: decodeFileDelete(op.fileId),
+        };
       default: {
         requireGeneration(op);
         // Passed through because a Gemini response may omit `modelVersion`, and
@@ -166,6 +215,13 @@ export const geminiDialect: Dialect = {
         return encodeModelList(res.models);
       case 'models.get':
         return encodeModelGet(res.model);
+      case 'files.create':
+      case 'files.get':
+        return encodeFileObject(res.file);
+      case 'files.list':
+        return encodeFileList(res.files);
+      case 'files.delete':
+        return encodeFileDelete();
       default: {
         const { response } = expectOperation(res, 'responses.create', PROVIDER);
         return encodeGenerateResponse(response);
