@@ -1,0 +1,299 @@
+import { describe, it, expect } from 'vitest';
+import { openaiDialect, geminiDialect } from '../../src/dialects/index.js';
+import {
+  OpenAICompatibleTransport,
+  GeminiTransport,
+  parseSse,
+} from '../../src/transports/index.js';
+import type { SseFrame } from '../../src/transports/index.js';
+import { MOCK, SKIP_MOCK, NETWORK_TIMEOUT_MS } from '../helpers/mock-server.js';
+
+/**
+ * SSE framing against a real server.
+ *
+ * `decodeStream` is not implemented yet, so this stops one layer below it and
+ * exercises `performStreamRequest` + `parseSse` on live frames. Two things come out
+ * of it:
+ *
+ * 1. The transport and the SSE parser work against a server we did not write.
+ * 2. **Evidence for the streaming phase.** The asymmetry documented in `events.ts`
+ *    was written from provider docs; these tests assert it against real traffic, so
+ *    the event IR will be designed against observed behaviour rather than belief.
+ */
+
+async function collectFrames(
+  chunks: AsyncIterable<Uint8Array>,
+  limit = 50,
+): Promise<SseFrame[]> {
+  const frames: SseFrame[] = [];
+  for await (const frame of parseSse(chunks)) {
+    frames.push(frame);
+    if (frames.length >= limit) break;
+  }
+  return frames;
+}
+
+describe.skipIf(SKIP_MOCK)('SSE streaming against llm-mock', () => {
+  const openaiTransport = new OpenAICompatibleTransport({
+    baseUrl: MOCK.openaiBaseUrl,
+    apiKey: MOCK.apiKey,
+  });
+  const geminiTransport = new GeminiTransport({
+    apiKey: MOCK.apiKey,
+    baseUrl: MOCK.geminiBaseUrl,
+  });
+
+  describe('openai', () => {
+    it(
+      'streams deltas and terminates with [DONE]',
+      async () => {
+        const decoded = openaiDialect.decodeRequest({
+          method: 'POST',
+          path: '/v1/chat/completions',
+          body: {
+            model: 'gpt-4o-mini',
+            messages: [{ role: 'user', content: 'Say hello.' }],
+            stream: true,
+          },
+        });
+        expect(decoded.operation === 'responses.create' && decoded.stream).toBe(
+          true,
+        );
+
+        const { wire } = openaiDialect.encodeRequest(decoded);
+        expect((wire.body as Record<string, unknown>).stream).toBe(true);
+
+        const frames = await collectFrames(openaiTransport.sendStream(wire));
+
+        expect(frames.length).toBeGreaterThan(1);
+
+        // `[DONE]` is an OpenAI convention, not part of SSE, which is why parseSse
+        // hands it over as an ordinary frame for the dialect to interpret.
+        expect(frames[frames.length - 1]?.data).toBe('[DONE]');
+
+        // No named events on this dialect — the reason SseFrame.event is optional.
+        expect(frames.every((f) => f.event === undefined)).toBe(true);
+
+        const payloads = frames
+          .filter((f) => f.data !== '[DONE]')
+          .map((f) => JSON.parse(f.data) as Record<string, any>);
+
+        expect(payloads[0]?.object).toBe('chat.completion.chunk');
+        // Incremental: each chunk carries a `delta`, not a whole message.
+        expect(payloads.some((p) => p.choices?.[0]?.delta !== undefined)).toBe(
+          true,
+        );
+        expect(
+          payloads.map((p) => p.choices?.[0]?.delta?.content ?? '').join(''),
+        ).toContain('Say hello.');
+      },
+      NETWORK_TIMEOUT_MS,
+    );
+
+    it(
+      'keeps one response id across every chunk',
+      async () => {
+        // What lets an accumulator know the frames belong together.
+        const decoded = openaiDialect.decodeRequest({
+          method: 'POST',
+          path: '/v1/chat/completions',
+          body: {
+            model: 'gpt-4o-mini',
+            messages: [{ role: 'user', content: 'hi' }],
+            stream: true,
+          },
+        });
+        const { wire } = openaiDialect.encodeRequest(decoded);
+
+        const ids = (await collectFrames(openaiTransport.sendStream(wire)))
+          .filter((f) => f.data !== '[DONE]')
+          .map((f) => (JSON.parse(f.data) as { id: string }).id);
+
+        expect(new Set(ids).size).toBe(1);
+      },
+      NETWORK_TIMEOUT_MS,
+    );
+  });
+
+  describe('gemini', () => {
+    /** A prompt long enough that the answer cannot fit in one frame. */
+    const LONG = 'Say hello in three words please';
+
+    const streamGemini = (text: string) => {
+      const decoded = geminiDialect.decodeRequest({
+        method: 'POST',
+        path: '/v1beta/models/gemini-3.6-flash:streamGenerateContent',
+        body: { contents: [{ role: 'user', parts: [{ text }] }] },
+      });
+      const { wire } = geminiDialect.encodeRequest(decoded);
+      return { decoded, wire };
+    };
+
+    it(
+      'wraps incremental text in a structurally complete response',
+      async () => {
+        // **The asymmetry, corrected against live traffic.** `events.ts` originally
+        // claimed Gemini sends whole snapshots that a dialect would have to *diff*.
+        // It does not: each frame carries a **fragment** of text inside a complete
+        // response envelope, so the text concatenates exactly like OpenAI's deltas.
+        // The real difference is only the wrapper — which makes the streaming phase
+        // considerably simpler than assumed.
+        const { wire } = streamGemini(LONG);
+        // Without alt=sse the endpoint answers with one JSON array instead of a
+        // stream, so this parameter is what makes the response incremental at all.
+        expect(wire.query).toEqual({ alt: 'sse' });
+
+        const frames = await collectFrames(geminiTransport.sendStream(wire));
+        expect(frames.length).toBeGreaterThan(1);
+
+        const payloads = frames.map(
+          (f) => JSON.parse(f.data) as Record<string, any>,
+        );
+
+        // No single frame holds the whole answer...
+        expect(payloads[0]?.candidates[0].content.parts[0].text).not.toContain(
+          LONG,
+        );
+        // ...but concatenating them does. Concatenate, do not diff.
+        const text = payloads
+          .map((p) => p.candidates[0].content.parts[0].text as string)
+          .join('');
+        expect(text).toContain(LONG);
+
+        // Every frame is structurally a full response: role included, so a decoder
+        // never has to guess.
+        expect(
+          payloads.every((p) => p.candidates[0].content.role === 'model'),
+        ).toBe(true);
+      },
+      NETWORK_TIMEOUT_MS,
+    );
+
+    it(
+      'sends finishReason and usage only in the last frame',
+      async () => {
+        // Which is what a `response.delta` event has to be built from, and why it is
+        // a separate event kind rather than something on every frame.
+        const { wire } = streamGemini(LONG);
+        const payloads = (
+          await collectFrames(geminiTransport.sendStream(wire))
+        ).map((f) => JSON.parse(f.data) as Record<string, any>);
+
+        const withFinish = payloads.filter(
+          (p) => p.candidates[0].finishReason !== undefined,
+        );
+        expect(withFinish).toHaveLength(1);
+        expect(withFinish[0]).toBe(payloads[payloads.length - 1]);
+        expect(withFinish[0]?.candidates[0].finishReason).toBe('STOP');
+
+        const withUsage = payloads.filter((p) => p.usageMetadata !== undefined);
+        expect(withUsage).toHaveLength(1);
+        expect(withUsage[0]?.usageMetadata.totalTokenCount).toBeGreaterThan(0);
+      },
+      NETWORK_TIMEOUT_MS,
+    );
+
+    it(
+      'repeats responseId on every frame and sends no [DONE]',
+      async () => {
+        const { wire } = streamGemini(LONG);
+        const frames = await collectFrames(geminiTransport.sendStream(wire));
+
+        // `[DONE]` is an OpenAI invention: another reason it cannot live in the SSE
+        // layer. Gemini's terminator is the frame carrying a finishReason.
+        expect(frames.some((f) => f.data === '[DONE]')).toBe(false);
+
+        const ids = frames.map(
+          (f) => (JSON.parse(f.data) as { responseId: string }).responseId,
+        );
+        expect(new Set(ids).size).toBe(1);
+      },
+      NETWORK_TIMEOUT_MS,
+    );
+
+    it(
+      'lets the non-streaming decoder read a single frame, partially',
+      async () => {
+        // A real consequence of the envelope being complete: `decodeGenerateResponse`
+        // already understands one frame. Useful for the last frame, where the
+        // metadata lives — but the text it yields is only that fragment, so it is not
+        // a substitute for accumulating.
+        const { decoded, wire } = streamGemini(LONG);
+        const frames = await collectFrames(geminiTransport.sendStream(wire));
+
+        const first = geminiDialect.decodeResponse(
+          { status: 200, body: JSON.parse(frames[0]?.data ?? '{}') },
+          decoded,
+        );
+        expect(first.output_text.length).toBeGreaterThan(0);
+        expect(first.output_text).not.toContain(LONG);
+        // No finishReason in an early frame, so the IR reports none.
+        expect(first.finish_reason).toBeNull();
+
+        const last = geminiDialect.decodeResponse(
+          {
+            status: 200,
+            body: JSON.parse(frames[frames.length - 1]?.data ?? '{}'),
+          },
+          decoded,
+        );
+        expect(last.finish_reason).toBe('end_turn');
+        expect(last.usage.total_tokens).toBeGreaterThan(0);
+      },
+      NETWORK_TIMEOUT_MS,
+    );
+  });
+
+  describe('transport behaviour under streaming', () => {
+    it(
+      'asks for an event stream and authenticates',
+      async () => {
+        // Both are the transport's job. If auth were missing the server would 401
+        // before any frame arrived.
+        const { wire } = openaiDialect.encodeRequest(
+          openaiDialect.decodeRequest({
+            method: 'POST',
+            path: '/v1/chat/completions',
+            body: {
+              model: 'gpt-4o-mini',
+              messages: [{ role: 'user', content: 'hi' }],
+              stream: true,
+            },
+          }),
+        );
+
+        const frames = await collectFrames(openaiTransport.sendStream(wire), 1);
+        expect(frames).toHaveLength(1);
+      },
+      NETWORK_TIMEOUT_MS,
+    );
+
+    it(
+      'throws before yielding when credentials are rejected',
+      async () => {
+        const bad = new OpenAICompatibleTransport({
+          baseUrl: MOCK.openaiBaseUrl,
+          apiKey: MOCK.invalidApiKey,
+        });
+        const { wire } = openaiDialect.encodeRequest(
+          openaiDialect.decodeRequest({
+            method: 'POST',
+            path: '/v1/chat/completions',
+            body: {
+              model: 'gpt-4o-mini',
+              messages: [{ role: 'user', content: 'hi' }],
+              stream: true,
+            },
+          }),
+        );
+
+        await expect(async () => {
+          for await (const _ of bad.sendStream(wire)) {
+            expect.unreachable('should not yield');
+          }
+        }).rejects.toThrow(/rejected the streaming request/);
+      },
+      NETWORK_TIMEOUT_MS,
+    );
+  });
+});

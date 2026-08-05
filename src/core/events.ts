@@ -13,8 +13,16 @@
  * - **Anthropic** already sends `content_block_start` / `_delta` / `_stop`.
  * - **OpenAI chat** sends flat `choices[].delta` chunks: the dialect synthesises
  *   block boundaries by watching when the delta changes kind.
- * - **Gemini** sends whole partial `GenerateContentResponse` objects rather than
- *   deltas: the dialect diffs consecutive chunks to produce them.
+ * - **Gemini** sends a text *fragment* inside a structurally complete
+ *   `GenerateContentResponse` envelope, with `finishReason` and `usageMetadata`
+ *   only in the final frame.
+ *
+ * An earlier version of this comment claimed Gemini sent whole snapshots that a
+ * dialect would have to **diff**. That was wrong, and the mock-tier tests in
+ * `tests/mock/streaming.test.ts` disprove it against live traffic: the fragments
+ * concatenate exactly like OpenAI's deltas, and only the wrapper differs. Which
+ * makes all three dialects the same job — accumulate text, then emit terminal
+ * metadata — rather than one of them needing a diffing algorithm.
  *
  * The reverse direction — going from these events to a provider's chunk format —
  * is `encodeStream`, and it is why the events carry indices: without them,
