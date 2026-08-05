@@ -23,6 +23,14 @@ export type { DialectName, WireSurface, RequestSource } from './surface.js';
 export { FULL_CAPABILITIES } from './capabilities.js';
 export type { Capabilities } from './capabilities.js';
 
+export type { ModelInfo } from './model.js';
+export type {
+  FileObject,
+  FilesCreateParams,
+  HelixFilePurpose,
+  HelixFileStatus,
+} from './file.js';
+
 export type {
   HelixRequest,
   HelixRole,

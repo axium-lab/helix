@@ -24,6 +24,7 @@ import type { Dialect } from '../../../src/dialects/index.js';
 
 const stub: Dialect = {
   name: 'openai',
+  defaultSurface: 'openai.chat',
 
   decodeRequest(req: WireRequest): DecodedRequest {
     if (req.path !== '/v1/chat/completions') {
