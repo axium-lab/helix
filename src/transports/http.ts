@@ -6,8 +6,12 @@
  * worth keeping true, so nothing here leaks upward.
  */
 
-import { HelixError } from '../core/index.js';
-import type { WireRequest, WireResponse } from '../core/index.js';
+import { HelixError, isMultipartBody } from '../core/index.js';
+import type {
+  MultipartBody,
+  WireRequest,
+  WireResponse,
+} from '../core/index.js';
 
 /**
  * Ten minutes.
@@ -82,13 +86,38 @@ export interface PerformOptions {
  * scope here: `lib` is `["ES2022"]` on purpose, since pulling in DOM to name one
  * type would also bring `window` and `document` into a Node-only package.
  */
-type SerialisedBody = string | Uint8Array | undefined;
+type SerialisedBody = string | Uint8Array | FormData | undefined;
 
 function serialiseBody(body: unknown): SerialisedBody {
   if (body === undefined || body === null) return undefined;
   if (typeof body === 'string') return body;
   if (body instanceof Uint8Array) return body;
+  if (isMultipartBody(body)) return toFormData(body);
   return JSON.stringify(body);
+}
+
+/**
+ * Turns the dialect's plain description of a multipart body into a real one.
+ *
+ * This is the last possible moment, and on purpose: everything upstream stays
+ * inspectable data.
+ */
+function toFormData(body: MultipartBody): FormData {
+  const form = new FormData();
+
+  for (const part of body.parts) {
+    if (typeof part.value === 'string' && part.filename === undefined) {
+      form.append(part.name, part.value);
+      continue;
+    }
+    // A filename makes it an attachment even when the value is text.
+    const blob = new Blob([part.value], {
+      type: part.contentType ?? 'application/octet-stream',
+    });
+    form.append(part.name, blob, part.filename ?? part.name);
+  }
+
+  return form;
 }
 
 /**
@@ -101,9 +130,21 @@ function serialiseBody(body: unknown): SerialisedBody {
  */
 function buildInit(req: WireRequest, signal: AbortSignal) {
   const body = serialiseBody(req.body);
+  const headers = { ...req.headers };
+
+  if (body instanceof FormData) {
+    // **Must be removed, not overwritten.** A multipart content type is
+    // meaningless without its boundary, which is generated here by `fetch` when it
+    // sets the header itself. Leaving the dialect's `application/json` — or even a
+    // hand-written `multipart/form-data` — makes the server unable to find the part
+    // separator, and the upload fails with a parse error that names the wrong
+    // cause.
+    delete headers['content-type'];
+  }
+
   return {
     method: req.method,
-    headers: req.headers ?? {},
+    headers,
     signal,
     ...(body !== undefined && { body }),
   };

@@ -19,6 +19,47 @@
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
 
 /**
+ * One field of a multipart upload.
+ *
+ * `filename` is what turns a field into a file part: providers use its presence to
+ * decide whether the value is a form value or an attachment.
+ */
+export interface MultipartPart {
+  name: string;
+  value: string | Uint8Array;
+  filename?: string;
+  contentType?: string;
+}
+
+/**
+ * A multipart body, as data.
+ *
+ * Deliberately **not** a `FormData`. A dialect must produce values that can be
+ * inspected and compared — every round-trip test in this package asserts on
+ * `wire.body` — and a `FormData` is opaque to `toEqual`, cannot be diffed, and
+ * would drag a browser-shaped object into the pure layer. The transport turns this
+ * into a real `FormData` at the last moment, which is also the only place that
+ * knows how to serialise anything.
+ *
+ * `kind` discriminates it from an ordinary JSON body, since `WireRequest.body` is
+ * `unknown`. Checked together with `parts` being an array, so a JSON payload that
+ * happens to carry a `kind` field cannot be mistaken for one.
+ */
+export interface MultipartBody {
+  kind: 'multipart';
+  parts: MultipartPart[];
+}
+
+export function isMultipartBody(body: unknown): body is MultipartBody {
+  return (
+    typeof body === 'object' &&
+    body !== null &&
+    (body as MultipartBody).kind === 'multipart' &&
+    Array.isArray((body as MultipartBody).parts)
+  );
+}
+
+/**
  * A request expressed as data, before it has an address.
  *
  * `path` is dialect-relative, never absolute: the dialect writes
@@ -37,8 +78,9 @@ export interface WireRequest {
    */
   headers?: Record<string, string>;
   /**
-   * Typed as `unknown` because it is not always JSON: file uploads carry
-   * multipart or raw bytes. Dialects narrow it; transports serialise it.
+   * Typed as `unknown` because it is not always JSON: a file upload carries a
+   * `MultipartBody`, and some endpoints take raw bytes. Dialects narrow it;
+   * transports serialise it.
    */
   body?: unknown;
 }

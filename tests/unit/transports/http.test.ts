@@ -284,3 +284,102 @@ describe('performStreamRequest', () => {
     expect(received).toEqual(['a', 'b', 'c']);
   });
 });
+
+describe('multipart bodies', () => {
+  const upload = (): WireRequest => ({
+    method: 'POST',
+    path: '/v1/files',
+    // The dialect set this, as it does for every JSON request.
+    headers: { 'content-type': 'application/json' },
+    body: {
+      kind: 'multipart',
+      parts: [
+        { name: 'purpose', value: 'user_data' },
+        {
+          name: 'file',
+          value: new TextEncoder().encode('hello world'),
+          filename: 'note.txt',
+          contentType: 'text/plain',
+        },
+      ],
+    },
+  });
+
+  it('converts the plain description into a real FormData', async () => {
+    const fetchImpl = vi.fn(
+      async (..._args: FetchArgs) => new Response('{}', { status: 200 }),
+    );
+    await performRequest('https://host/x', upload(), {
+      provider,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    const body = (fetchImpl.mock.calls[0]?.[1] as unknown as { body: FormData })
+      .body;
+    expect(body).toBeInstanceOf(FormData);
+
+    // A plain field stays a string...
+    expect(body.get('purpose')).toBe('user_data');
+
+    // ...and a part with a filename becomes an attachment.
+    const file = body.get('file');
+    expect(file).toBeInstanceOf(Blob);
+    if (!(file instanceof Blob)) return;
+    expect(file.type).toBe('text/plain');
+    expect(await file.text()).toBe('hello world');
+    expect((file as File).name).toBe('note.txt');
+  });
+
+  it('removes the content-type so fetch can set the boundary', async () => {
+    // The failure this prevents: a multipart content type without its boundary
+    // leaves the server unable to find the part separator, and the upload fails
+    // with a parse error naming the wrong cause.
+    const fetchImpl = vi.fn(
+      async (..._args: FetchArgs) => new Response('{}', { status: 200 }),
+    );
+    await performRequest('https://host/x', upload(), {
+      provider,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    const headers = fetchImpl.mock.calls[0]?.[1]?.headers ?? {};
+    expect('content-type' in headers).toBe(false);
+  });
+
+  it('leaves the content-type alone for a JSON body', async () => {
+    const fetchImpl = vi.fn(
+      async (..._args: FetchArgs) => new Response('{}', { status: 200 }),
+    );
+    await performRequest(
+      'https://host/x',
+      {
+        method: 'POST',
+        path: '/x',
+        headers: { 'content-type': 'application/json' },
+        body: { a: 1 },
+      },
+      { provider, fetchImpl: fetchImpl as unknown as typeof fetch },
+    );
+
+    expect(fetchImpl.mock.calls[0]?.[1]?.headers['content-type']).toBe(
+      'application/json',
+    );
+  });
+
+  it('does not mistake a JSON payload carrying a kind field', async () => {
+    // `WireRequest.body` is `unknown`, so the discriminator has to be safe. It is
+    // checked together with `parts` being an array.
+    const fetchImpl = vi.fn(
+      async (..._args: FetchArgs) => new Response('{}', { status: 200 }),
+    );
+    await performRequest(
+      'https://host/x',
+      { method: 'POST', path: '/x', body: { kind: 'multipart', model: 'm' } },
+      { provider, fetchImpl: fetchImpl as unknown as typeof fetch },
+    );
+
+    expect(fetchImpl.mock.calls[0]?.[1]?.body).toBe(
+      '{"kind":"multipart","model":"m"}',
+    );
+  });
+});
