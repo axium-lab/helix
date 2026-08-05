@@ -26,6 +26,12 @@ import {
   encodeGenerateResponse,
 } from './response.js';
 import { decodeError, encodeError } from './error.js';
+import {
+  decodeModelList,
+  decodeModelGet,
+  encodeModelList,
+  encodeModelGet,
+} from './models.js';
 import { PROVIDER } from './shared.js';
 
 /**
@@ -119,21 +125,35 @@ export const geminiDialect: Dialect = {
 
   decodeResponse(res: WireResponse, op: DecodedRequest): DecodedResponse {
     if (res.status >= 400) throw decodeError(res);
-    requireGeneration(op);
 
-    // Passed through because a Gemini response may omit `modelVersion`, and the
-    // body carries no other trace of which model answered.
-    const model = op.operation === 'responses.create' ? op.request.model : '';
-    return {
-      operation: 'responses.create',
-      response: decodeGenerateResponse(res, model),
-    };
+    switch (op.operation) {
+      case 'models.list':
+        return { operation: 'models.list', models: decodeModelList(res) };
+      case 'models.get':
+        return { operation: 'models.get', model: decodeModelGet(res) };
+      default: {
+        requireGeneration(op);
+        // Passed through because a Gemini response may omit `modelVersion`, and
+        // the body carries no other trace of which model answered.
+        return {
+          operation: 'responses.create',
+          response: decodeGenerateResponse(res, op.request.model),
+        };
+      }
+    }
   },
 
-  encodeResponse(res: DecodedResponse, op: DecodedRequest): WireResponse {
-    requireGeneration(op);
-    const { response } = expectOperation(res, 'responses.create', PROVIDER);
-    return encodeGenerateResponse(response);
+  encodeResponse(res: DecodedResponse, _op: DecodedRequest): WireResponse {
+    switch (res.operation) {
+      case 'models.list':
+        return encodeModelList(res.models);
+      case 'models.get':
+        return encodeModelGet(res.model);
+      default: {
+        const { response } = expectOperation(res, 'responses.create', PROVIDER);
+        return encodeGenerateResponse(response);
+      }
+    }
   },
 
   // eslint-disable-next-line require-yield

@@ -1,44 +1,47 @@
 /**
  * Model listing.
  *
- * **Declared but not yet implemented.** The contract no longer blocks it —
- * `DecodedResponse` has a `models.list` arm and `Dialect.decodeResponse` returns it
- * — so what remains is per-dialect mapping work: turning OpenAI's `{ id, created,
- * owned_by }` and Gemini's `{ name, displayName, inputTokenLimit }` into
- * `ModelInfo`. The fixtures for both are already captured.
- *
- * Calling either throws rather than returning an empty array, which would read as
- * "this provider has no models".
+ * A note on what these return: `ModelInfo` requires only `id`, because the two
+ * providers report almost disjoint sets of fields. OpenAI gives `created` and
+ * `owned_by`; Gemini gives display name, description and token limits, and no
+ * timestamp at all. Code that depends on anything beyond `id` should check for it.
  */
 
-import { HelixError } from '../../core/index.js';
+import { expectOperation } from '../../core/index.js';
 import type { ModelInfo } from '../../core/index.js';
 import type { ResourceContext } from '../context.js';
-
-const NOT_IMPLEMENTED =
-  'models.* is not implemented yet: the dialects do not map model payloads to ' +
-  'ModelInfo. Use test.connection() to verify credentials in the meantime.';
 
 export class Models {
   constructor(private readonly ctx: ResourceContext) {}
 
+  /**
+   * Every model the endpoint exposes.
+   *
+   * Returned in the provider's own order, deliberately not sorted. v0.1 sorted by
+   * id; that discards whatever ordering the provider chose — which can be
+   * meaningful — in exchange for something the caller can do in one line.
+   */
   list(): Promise<ModelInfo[]> {
-    return Promise.reject(
-      new HelixError({
-        category: 'server_error',
-        message: NOT_IMPLEMENTED,
-        provider: this.ctx.dialect.name,
-      }),
-    );
+    return this.ctx.guard(async () => {
+      const op = this.ctx.operation({ operation: 'models.list' });
+      const res = await this.ctx.send(this.ctx.encode(op));
+      return expectOperation(
+        this.ctx.decode(res, op),
+        'models.list',
+        this.ctx.dialect.name,
+      ).models;
+    });
   }
 
-  get(_id: string): Promise<ModelInfo> {
-    return Promise.reject(
-      new HelixError({
-        category: 'server_error',
-        message: NOT_IMPLEMENTED,
-        provider: this.ctx.dialect.name,
-      }),
-    );
+  get(id: string): Promise<ModelInfo> {
+    return this.ctx.guard(async () => {
+      const op = this.ctx.operation({ operation: 'models.get', model: id });
+      const res = await this.ctx.send(this.ctx.encode(op));
+      return expectOperation(
+        this.ctx.decode(res, op),
+        'models.get',
+        this.ctx.dialect.name,
+      ).model;
+    });
   }
 }

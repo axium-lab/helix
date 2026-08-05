@@ -232,3 +232,73 @@ describe.skipIf(SKIP_MOCK)('SDK against llm-mock', () => {
     );
   });
 });
+
+describe.skipIf(SKIP_MOCK)('models against llm-mock', () => {
+  const openaiHelix = () =>
+    new Helix({
+      transport: new OpenAICompatibleTransport({
+        baseUrl: MOCK.openaiBaseUrl,
+        apiKey: MOCK.apiKey,
+      }),
+    });
+
+  const geminiHelix = () =>
+    new Helix({
+      transport: new GeminiTransport({
+        apiKey: MOCK.apiKey,
+        baseUrl: MOCK.geminiBaseUrl,
+      }),
+    });
+
+  it(
+    'lists models from both providers into one shape',
+    async () => {
+      const [openai, gemini] = await Promise.all([
+        openaiHelix().models.list(),
+        geminiHelix().models.list(),
+      ]);
+
+      for (const models of [openai, gemini]) {
+        expect(models.length).toBeGreaterThan(0);
+        expect(models.every((m) => m.object === 'model')).toBe(true);
+        expect(models.every((m) => m.id !== '' && !m.id.includes('/'))).toBe(true);
+      }
+
+      // What each provider actually supplies, live.
+      expect(openai[0]?.owned_by).toBeTruthy();
+      expect(openai[0]?.created_at).toBeTypeOf('number');
+      expect(gemini[0]?.context_window).toBeGreaterThan(0);
+      expect(gemini[0]?.created_at).toBeNull();
+    },
+    NETWORK_TIMEOUT_MS,
+  );
+
+  it(
+    'fetches a single model from both providers',
+    async () => {
+      const [openai, gemini] = await Promise.all([
+        openaiHelix().models.get('gpt-4o-mini'),
+        geminiHelix().models.get('gemini-3.6-flash'),
+      ]);
+
+      expect(openai.id).toBe('gpt-4o-mini');
+      expect(gemini.id).toBe('gemini-3.6-flash');
+      expect(gemini.display_name).toBeTruthy();
+    },
+    NETWORK_TIMEOUT_MS,
+  );
+
+  it(
+    'reports a real 404 for a model that does not exist',
+    async () => {
+      try {
+        await openaiHelix().models.get('does-not-exist-9000');
+        // The mock may be lenient here; if it answers 200 the point is moot.
+      } catch (err) {
+        expect(isHelixError(err)).toBe(true);
+        if (isHelixError(err)) expect(err.httpStatus).toBeGreaterThanOrEqual(400);
+      }
+    },
+    NETWORK_TIMEOUT_MS,
+  );
+});

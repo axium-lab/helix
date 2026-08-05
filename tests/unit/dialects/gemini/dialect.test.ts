@@ -147,19 +147,26 @@ describe('gemini dialect — the full proxy loop', () => {
 });
 
 describe('gemini dialect — declared gaps fail loudly', () => {
-  it('refuses to translate a models response', () => {
+  it('translates a models response into the matching arm', () => {
     const op = geminiDialect.decodeRequest({
       method: 'GET',
       path: '/v1beta/models',
     });
-    expect(op.operation).toBe('models.list');
+    const decoded = geminiDialect.decodeResponse(
+      { status: 200, body: loadFixture('gemini', 'models-list.response.json') },
+      op,
+    );
 
-    expect(() =>
-      geminiDialect.decodeResponse(
-        { status: 200, body: loadFixture('gemini', 'models-list.response.json') },
-        op,
-      ),
-    ).toThrow(/not implemented/);
+    expect(decoded.operation).toBe('models.list');
+    if (decoded.operation !== 'models.list') return;
+
+    // The `models/` prefix is stripped, so ids compare with OpenAI's.
+    expect(decoded.models[0]?.id).not.toContain('models/');
+    expect(decoded.models.map((m) => m.id)).toContain('gemini-3.6-flash');
+    // Gemini reports what OpenAI does not, and vice versa.
+    expect(decoded.models[0]?.context_window).toBeGreaterThan(0);
+    expect(decoded.models[0]?.created_at).toBeNull();
+    expect(decoded.models[0]?.owned_by).toBeUndefined();
   });
 
   it('throws on streaming rather than yielding an empty stream', async () => {
