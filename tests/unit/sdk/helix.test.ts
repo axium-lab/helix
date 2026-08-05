@@ -327,12 +327,55 @@ describe('Helix — declared gaps', () => {
     ).rejects.toThrow(/not implemented/);
   });
 
-  it('rejects streaming, since no dialect implements it yet', async () => {
-    await expect(async () => {
-      for await (const _ of helix.responses.stream(PROMPT)) {
-        expect.unreachable('should not yield');
-      }
-    }).rejects.toThrow(/not implemented/);
+  it('streams through the SDK without touching the network in a unit test', async () => {
+    // This test previously asserted that streaming threw — and did so by reaching
+    // api.openai.com for real, because it had no fetchImpl. Both are fixed: the
+    // stream is served from a canned SSE body.
+    const sse =
+      'data: {"id":"chatcmpl-u","object":"chat.completion.chunk","created":1,' +
+      '"model":"gpt-4o-mini","choices":[{"index":0,"delta":{"content":"streamed"},' +
+      '"finish_reason":null}]}\n\n' +
+      'data: {"id":"chatcmpl-u","choices":[{"index":0,"delta":{},' +
+      '"finish_reason":"stop"}]}\n\n' +
+      'data: [DONE]\n\n';
+
+    const fetchImpl = vi.fn(
+      async (..._args: FetchArgs) =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode(sse));
+              controller.close();
+            },
+          }),
+          { status: 200 },
+        ),
+    );
+
+    const streaming = new Helix({
+      transport: new OpenAITransport({
+        apiKey: 'k',
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      }),
+    });
+
+    const events = [];
+    for await (const event of streaming.responses.stream(PROMPT)) {
+      events.push(event);
+    }
+
+    expect(events[0]?.type).toBe('response.start');
+    const done = events[events.length - 1];
+    expect(done?.type).toBe('response.done');
+    if (done?.type !== 'response.done') return;
+    expect(done.response.output_text).toBe('streamed');
+
+    // And the request went out asking for a stream.
+    const sent = JSON.parse(fetchImpl.mock.calls[0]?.[1]?.body ?? '{}');
+    expect(sent.stream).toBe(true);
+    expect(fetchImpl.mock.calls[0]?.[1]?.headers.accept).toBe(
+      'text/event-stream',
+    );
   });
 
   it('still answers capabilities.files honestly for those gaps', () => {
