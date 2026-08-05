@@ -1,0 +1,234 @@
+import { describe, it, expect } from 'vitest';
+import { Helix } from '../../src/sdk/index.js';
+import {
+  OpenAICompatibleTransport,
+  GeminiTransport,
+} from '../../src/transports/index.js';
+import { isHelixError } from '../../src/core/index.js';
+import type { HelixRequest } from '../../src/core/index.js';
+import { MOCK, SKIP_MOCK, NETWORK_TIMEOUT_MS } from '../helpers/mock-server.js';
+
+/**
+ * The SDK against a real HTTP server.
+ *
+ * Everything up to here has been pure functions against files. This tier answers a
+ * different question: **do the assumptions hold against a server that was not
+ * written by us?** Every unit fixture was either captured from this mock or written
+ * to spec, so a failure here means a wrong assumption rather than a wrong fixture.
+ */
+
+describe.skipIf(SKIP_MOCK)('SDK against llm-mock', () => {
+  const PROMPT: HelixRequest = {
+    model: 'gpt-4o-mini',
+    instructions: 'Be concise.',
+    input: [
+      { role: 'user', content: [{ type: 'input_text', text: 'Say hello.' }] },
+    ],
+    temperature: 0.5,
+    max_output_tokens: 64,
+  };
+
+  const openaiHelix = () =>
+    new Helix({
+      transport: new OpenAICompatibleTransport({
+        baseUrl: MOCK.openaiBaseUrl,
+        apiKey: MOCK.apiKey,
+      }),
+    });
+
+  const geminiHelix = () =>
+    new Helix({
+      transport: new GeminiTransport({
+        apiKey: MOCK.apiKey,
+        baseUrl: MOCK.geminiBaseUrl,
+      }),
+    });
+
+  describe('openai', () => {
+    it(
+      'completes a generation end to end',
+      async () => {
+        const res = await openaiHelix().responses.create(PROMPT);
+
+        expect(res.object).toBe('response');
+        expect(res.status).toBe('completed');
+        expect(res.finish_reason).toBe('end_turn');
+        // The mock echoes the prompt back, which is enough to prove the request
+        // arrived intact and the response was understood.
+        expect(res.output_text).toContain('Say hello.');
+        expect(res.usage.total_tokens).toBeGreaterThan(0);
+        expect(res.metadata.provider).toBe('openai');
+      },
+      NETWORK_TIMEOUT_MS,
+    );
+
+    it(
+      'deduplicates the version against a real server',
+      async () => {
+        // MOCK.openaiBaseUrl ends in /v1 — the form the mock's own docs publish —
+        // while the dialect emits /v1/chat/completions. A naive join would give
+        // /v1/v1/… and a 404 from the server, so a 200 here is the proof.
+        expect(MOCK.openaiBaseUrl.endsWith('/v1')).toBe(true);
+        await expect(
+          openaiHelix().responses.create(PROMPT),
+        ).resolves.toBeDefined();
+      },
+      NETWORK_TIMEOUT_MS,
+    );
+
+    it(
+      'reports a real 401 as an auth error',
+      async () => {
+        const helix = new Helix({
+          transport: new OpenAICompatibleTransport({
+            baseUrl: MOCK.openaiBaseUrl,
+            apiKey: MOCK.invalidApiKey,
+          }),
+        });
+
+        try {
+          await helix.responses.create(PROMPT);
+          expect.unreachable('should have thrown');
+        } catch (err) {
+          expect(isHelixError(err)).toBe(true);
+          if (isHelixError(err)) {
+            // Classified by status. The real body says
+            // `type: "invalid_request_error"` for a bad key, so trusting `type`
+            // would have filed this as a bad request.
+            expect(err.category).toBe('auth_error');
+            expect(err.httpStatus).toBe(401);
+            expect(err.retryable).toBe(false);
+          }
+        }
+      },
+      NETWORK_TIMEOUT_MS,
+    );
+
+    it(
+      'reports connectivity truthfully in both directions',
+      async () => {
+        await expect(openaiHelix().test.connection()).resolves.toBe(true);
+
+        const bad = new Helix({
+          transport: new OpenAICompatibleTransport({
+            baseUrl: MOCK.openaiBaseUrl,
+            apiKey: MOCK.invalidApiKey,
+          }),
+        });
+        await expect(bad.test.connection()).resolves.toBe(false);
+      },
+      NETWORK_TIMEOUT_MS,
+    );
+
+    it(
+      'returns false rather than throwing for an unroutable host',
+      async () => {
+        const helix = new Helix({
+          transport: new OpenAICompatibleTransport({
+            baseUrl: 'https://helix-does-not-exist.invalid/v1',
+            apiKey: 'k',
+            timeoutMs: 5000,
+          }),
+        });
+        await expect(helix.test.connection()).resolves.toBe(false);
+      },
+      NETWORK_TIMEOUT_MS,
+    );
+  });
+
+  describe('gemini', () => {
+    it(
+      'completes a generation end to end',
+      async () => {
+        const res = await geminiHelix().responses.create({
+          ...PROMPT,
+          model: 'gemini-3.6-flash',
+        });
+
+        expect(res.status).toBe('completed');
+        expect(res.finish_reason).toBe('end_turn');
+        expect(res.output_text).toContain('Say hello.');
+        expect(res.metadata.provider).toBe('gemini');
+        // No timestamp from Gemini — the reason created_at is nullable.
+        expect(res.created_at).toBeNull();
+      },
+      NETWORK_TIMEOUT_MS,
+    );
+
+    it(
+      'puts the model in the URI, and the server agrees',
+      async () => {
+        // A 200 proves the path was built the way Gemini expects: had the model
+        // stayed in the body, the URI would have been wrong and this would 404.
+        const res = await geminiHelix().responses.create({
+          ...PROMPT,
+          model: 'gemini-3.6-flash',
+        });
+        expect(res.model).toBe('gemini-3.6-flash');
+      },
+      NETWORK_TIMEOUT_MS,
+    );
+
+    it(
+      'reports a real rejected key as an auth error',
+      async () => {
+        const helix = new Helix({
+          transport: new GeminiTransport({
+            apiKey: MOCK.invalidApiKey,
+            baseUrl: MOCK.geminiBaseUrl,
+          }),
+        });
+
+        try {
+          await helix.responses.create({ ...PROMPT, model: 'gemini-3.6-flash' });
+          expect.unreachable('should have thrown');
+        } catch (err) {
+          expect(isHelixError(err)).toBe(true);
+          if (isHelixError(err)) {
+            // The finding from phase 16, confirmed against a live server: Google
+            // reports a bad key as HTTP 400 INVALID_ARGUMENT, and only
+            // `details[].reason` reveals it is really authentication.
+            expect(err.httpStatus).toBe(400);
+            expect(err.category).toBe('auth_error');
+          }
+        }
+      },
+      NETWORK_TIMEOUT_MS,
+    );
+
+    it(
+      'reports connectivity truthfully',
+      async () => {
+        await expect(geminiHelix().test.connection()).resolves.toBe(true);
+      },
+      NETWORK_TIMEOUT_MS,
+    );
+  });
+
+  describe('one IR, two providers', () => {
+    it(
+      'sends the same params object to both, changing only the transport',
+      async () => {
+        // The promise of the agnostic SDK, now over real HTTP.
+        const [fromOpenAI, fromGemini] = await Promise.all([
+          openaiHelix().responses.create(PROMPT),
+          geminiHelix().responses.create({ ...PROMPT, model: 'gemini-3.6-flash' }),
+        ]);
+
+        for (const res of [fromOpenAI, fromGemini]) {
+          expect(res.object).toBe('response');
+          expect(res.status).toBe('completed');
+          expect(res.finish_reason).toBe('end_turn');
+          expect(res.output_text).toContain('Say hello.');
+          expect(res.usage.input_tokens).toBeGreaterThan(0);
+        }
+
+        // Same normalised shape from two different wire formats.
+        expect(Object.keys(fromOpenAI).sort()).toEqual(
+          Object.keys(fromGemini).sort(),
+        );
+      },
+      NETWORK_TIMEOUT_MS,
+    );
+  });
+});
