@@ -169,16 +169,21 @@ describe('gemini dialect — declared gaps fail loudly', () => {
     expect(decoded.models[0]?.owned_by).toBeUndefined();
   });
 
-  it('throws on streaming rather than yielding an empty stream', async () => {
+  it('still produces a terminal event for an empty stream', async () => {
+    // A connection that opened and closed with nothing in it.
     const op = geminiDialect.decodeRequest(generateRequest({ contents: [] }, true));
 
-    await expect(async () => {
-      for await (const _ of geminiDialect.decodeStream(
-        (async function* () {})(),
-        op,
-      )) {
-        // unreachable
-      }
-    }).rejects.toThrow(/not implemented/);
+    const events = [];
+    for await (const event of geminiDialect.decodeStream(
+      (async function* () {})(),
+      op,
+    )) {
+      events.push(event);
+    }
+
+    expect(events).toHaveLength(1);
+    expect(events[0]?.type).toBe('response.done');
+    if (events[0]?.type !== 'response.done') return;
+    expect(events[0].response.status).toBe('in_progress');
   });
 });
