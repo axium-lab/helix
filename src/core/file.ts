@@ -46,6 +46,12 @@ export interface FileObject {
   status_details?: string;
   purpose?: HelixFilePurpose;
   expires_at?: number;
+  /**
+   * Reported by Gemini, not by OpenAI — which returns only a filename. Optional
+   * because half the providers do not know it, and inferring it from the extension
+   * would be a guess presented as fact.
+   */
+  mime_type?: string;
   metadata?: { provider: string; raw: unknown };
 }
 
