@@ -1,13 +1,16 @@
 /**
  * File storage.
  *
- * **Declared but not yet implemented**, for two reasons stacked on top of each
- * other:
+ * **Declared but not yet implemented.** The contract is in place — both
+ * `DecodedOperation` and `DecodedResponse` carry `files.*` arms — so what remains
+ * is bigger than mapping:
  *
- * 1. The same `DecodedResponse` gap that blocks `models.*` — a `FileObject` is not
- *    a `HelixResponse` either.
- * 2. `DecodedRequest` has no `files.*` arms yet, and uploads are multipart rather
- *    than JSON, so `WireRequest.body` will need to carry more than an object.
+ * 1. **No routes.** Neither dialect's `matchRoute` recognises a files path, so
+ *    `decodeRequest` answers `not_found` for one today.
+ * 2. **Uploads are multipart, not JSON**, so `WireRequest.body` will have to carry
+ *    more than an object and `serialiseBody` will need to handle it.
+ * 3. **Vertex has no files API at all**, and fronting Cloud Storage means a
+ *    transport that speaks a second protocol.
  *
  * Signatures are final. `capabilities.files` already tells a caller whether the
  * endpoint could serve these at all, which is answerable today without spending a
@@ -19,8 +22,8 @@ import type { FileObject, FilesCreateParams } from '../../core/index.js';
 import type { ResourceContext } from '../context.js';
 
 const NOT_IMPLEMENTED =
-  'files.* is not implemented yet: it needs files.* arms on DecodedRequest, a ' +
-  'DecodedResponse type in core/, and multipart support in WireRequest.body.';
+  'files.* is not implemented yet: the dialects have no files routes, and uploads ' +
+  'need multipart support in WireRequest.body.';
 
 export class Files {
   constructor(private readonly ctx: ResourceContext) {}

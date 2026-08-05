@@ -3,6 +3,7 @@ import { openaiDialect, dialects } from '../../../../src/dialects/index.js';
 import { isHelixError, HelixError } from '../../../../src/core/index.js';
 import type { WireRequest } from '../../../../src/core/index.js';
 import { loadFixture } from '../../../helpers/fixtures.js';
+import { generation } from '../../../helpers/ir.js';
 
 /**
  * The OpenAI dialect end to end.
@@ -132,7 +133,7 @@ describe('openai dialect — the full proxy loop', () => {
     expect((outbound.body as Record<string, unknown>).object).toBe(
       'chat.completion',
     );
-    expect(ir.output_text).toBe('Echo: Say hello in 3 words.');
+    expect(generation(ir).output_text).toBe('Echo: Say hello in 3 words.');
   });
 
   it('answers on the surface the client used, not the one called upstream', () => {

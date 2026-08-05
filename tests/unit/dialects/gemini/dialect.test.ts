@@ -3,6 +3,7 @@ import { geminiDialect, dialects } from '../../../../src/dialects/index.js';
 import { isHelixError, HelixError } from '../../../../src/core/index.js';
 import type { WireRequest } from '../../../../src/core/index.js';
 import { loadFixture } from '../../../helpers/fixtures.js';
+import { generation } from '../../../helpers/ir.js';
 
 const MODEL = 'gemini-3.6-flash';
 
@@ -84,7 +85,7 @@ describe('gemini dialect — the full proxy loop', () => {
       { status: 200, body: loadFixture('gemini', 'simple.response.json') },
       decoded,
     );
-    expect(ir.output_text).toBe('Echo: Say hello in 3 words.');
+    expect(generation(ir).output_text).toBe('Echo: Say hello in 3 words.');
 
     const outbound = geminiDialect.encodeResponse(ir, decoded);
     expect(outbound.status).toBe(200);
@@ -95,7 +96,7 @@ describe('gemini dialect — the full proxy loop', () => {
   it('passes the requested model through for the modelVersion fallback', () => {
     // A Gemini response may omit modelVersion, and the body has no other trace.
     const decoded = geminiDialect.decodeRequest(generateRequest({ contents: [] }));
-    const ir = geminiDialect.decodeResponse(
+    const ir = generation(geminiDialect.decodeResponse(
       {
         status: 200,
         body: {
@@ -105,7 +106,7 @@ describe('gemini dialect — the full proxy loop', () => {
         },
       },
       decoded,
-    );
+    ));
     expect(ir.model).toBe(MODEL);
   });
 

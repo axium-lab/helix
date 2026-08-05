@@ -21,12 +21,12 @@
 
 import type {
   DecodedRequest,
+  DecodedResponse,
   DialectName,
   EncodeOptions,
   EncodedRequest,
   HelixError,
   HelixEvent,
-  HelixResponse,
   WireRequest,
   WireResponse,
   WireSurface,
@@ -83,8 +83,16 @@ export interface Dialect {
    * request: which model was asked for, whether a schema was requested, and —
    * for Gemini — whether a `STOP` finish reason with a `functionCall` part means
    * tool use.
+   *
+   * Returns a `DecodedResponse` rather than a `HelixResponse`, because a model list
+   * is not one. The arm is always the same operation as `op`, so a caller that
+   * knows what it asked for can narrow with `expectOperation`.
+   *
+   * **Throws `HelixError`** when the response carries an error status: there is no
+   * successful result to return, and only a dialect can read its provider's error
+   * body.
    */
-  decodeResponse(res: WireResponse, op: DecodedRequest): HelixResponse;
+  decodeResponse(res: WireResponse, op: DecodedRequest): DecodedResponse;
 
   /**
    * IR → raw HTTP response.
@@ -93,7 +101,7 @@ export interface Dialect {
    * `/v1/chat/completions` must get a `chat.completion` object back, not a
    * `response` object, or its SDK will not recognise the reply.
    */
-  encodeResponse(res: HelixResponse, op: DecodedRequest): WireResponse;
+  encodeResponse(res: DecodedResponse, op: DecodedRequest): WireResponse;
 
   /**
    * Streaming bytes → IR events.

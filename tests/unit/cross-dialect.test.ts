@@ -10,6 +10,7 @@ import type {
   WireResponse,
 } from '../../src/core/index.js';
 import { loadFixture } from '../helpers/fixtures.js';
+import { generation } from '../helpers/ir.js';
 
 /**
  * Cross-dialect translation — the milestone this whole design exists for.
@@ -89,6 +90,9 @@ describe('cross-dialect translation', () => {
       expect(encoded.wire.path).not.toContain('http');
 
       // ── upstream reply: provider format → IR ──
+      // Not unwrapped: a proxy passes the DecodedResponse straight through, since
+      // it does not necessarily know which operation it is relaying. Only the SDK,
+      // which always does, narrows with `expectOperation`.
       const ir = provider.dialect.decodeResponse(
         provider.response(fixture),
         decoded,
@@ -205,7 +209,7 @@ describe('cross-dialect — tool calls survive the round trip', () => {
     );
 
     // Gemini said "STOP"; the IR says tool_use.
-    expect(ir.finish_reason).toBe('tool_use');
+    expect(generation(ir).finish_reason).toBe('tool_use');
 
     const body = openaiDialect.encodeResponse(ir, decoded).body as Record<
       string,
@@ -360,9 +364,10 @@ describe('cross-dialect — text survives every route', () => {
         decoded,
       );
 
-      expect(ir.output_text).toBe('Echo: Say hello in 3 words.');
-      expect(ir.finish_reason).toBe('end_turn');
-      expect(ir.usage.total_tokens).toBeGreaterThan(0);
+      const response = generation(ir);
+      expect(response.output_text).toBe('Echo: Say hello in 3 words.');
+      expect(response.finish_reason).toBe('end_turn');
+      expect(response.usage.total_tokens).toBeGreaterThan(0);
 
       // And it is readable in the client's own shape.
       const body = client.dialect.encodeResponse(ir, decoded).body as Record<

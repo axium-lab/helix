@@ -8,9 +8,9 @@
 import type {
   DecodedOperation,
   DecodedRequest,
+  DecodedResponse,
   EncodeOptions,
   HelixEvent,
-  HelixResponse,
   HelixWarning,
   WireRequest,
   WireResponse,
@@ -39,7 +39,7 @@ export interface ResourceContext {
   encode(op: DecodedRequest): WireRequest;
 
   send(wire: WireRequest): Promise<WireResponse>;
-  decode(res: WireResponse, op: DecodedRequest): HelixResponse;
+  decode(res: WireResponse, op: DecodedRequest): DecodedResponse;
   stream(wire: WireRequest, op: DecodedRequest): AsyncIterable<HelixEvent>;
 }
 

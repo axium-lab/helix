@@ -322,8 +322,8 @@ describe('Helix — declared gaps', () => {
 
   it('rejects models.* with an explanation, not an empty list', async () => {
     // An empty array would read as "this provider has no models".
-    await expect(helix.models.list()).rejects.toThrow(/DecodedResponse/);
-    await expect(helix.models.get('gpt-4o')).rejects.toThrow(/DecodedResponse/);
+    await expect(helix.models.list()).rejects.toThrow(/not implemented/);
+    await expect(helix.models.get('gpt-4o')).rejects.toThrow(/not implemented/);
   });
 
   it('rejects files.* with an explanation', async () => {
