@@ -234,15 +234,44 @@ describe('openai dialect — declared gaps fail loudly', () => {
     ).toMatchObject({ operation: 'files.delete', fileId: 'file-abc' });
   });
 
-  it('refuses to decode an upload body, which is not implemented yet', () => {
-    // Routed but not parsed: turning a multipart body back into FilesCreateParams
-    // is the next phase. Loud rather than silently wrong.
+  it('decodes an upload body back into params', () => {
+    // The inbound direction for a proxy: the caller parses the HTTP multipart with
+    // its own framework and hands over a MultipartBody.
+    const decoded = openaiDialect.decodeRequest({
+      method: 'POST',
+      path: '/v1/files',
+      body: {
+        kind: 'multipart',
+        parts: [
+          { name: 'purpose', value: 'user_data' },
+          {
+            name: 'file',
+            value: new TextEncoder().encode('hi'),
+            filename: 'note.txt',
+            contentType: 'text/plain',
+          },
+        ],
+      },
+    });
+
+    expect(decoded.operation).toBe('files.create');
+    if (decoded.operation !== 'files.create') return;
+    expect(decoded.file.filename).toBe('note.txt');
+    expect(decoded.file.purpose).toBe('user_data');
+    expect(decoded.file.mime_type).toBe('text/plain');
+  });
+
+  it('rejects an upload with no file part', () => {
     try {
-      openaiDialect.decodeRequest({ method: 'POST', path: '/v1/files' });
+      openaiDialect.decodeRequest({
+        method: 'POST',
+        path: '/v1/files',
+        body: { kind: 'multipart', parts: [{ name: 'purpose', value: 'x' }] },
+      });
       expect.unreachable('should have thrown');
     } catch (err) {
       expect(isHelixError(err)).toBe(true);
-      if (isHelixError(err)) expect(err.message).toContain('not implemented');
+      if (isHelixError(err)) expect(err.category).toBe('invalid_request');
     }
   });
 

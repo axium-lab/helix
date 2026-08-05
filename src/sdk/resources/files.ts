@@ -1,56 +1,79 @@
 /**
  * File storage.
  *
- * **Declared but not yet implemented.** The contract is in place — both
- * `DecodedOperation` and `DecodedResponse` carry `files.*` arms — so what remains
- * is bigger than mapping:
+ * The resource where endpoints diverge most, and the divergence is not cosmetic —
+ * it is what a caller has to plan around:
  *
- * 1. **No routes.** Neither dialect's `matchRoute` recognises a files path, so
- *    `decodeRequest` answers `not_found` for one today.
- * 2. **Uploads are multipart, not JSON**, so `WireRequest.body` will have to carry
- *    more than an object and `serialiseBody` will need to handle it.
- * 3. **Vertex has no files API at all**, and fronting Cloud Storage means a
- *    transport that speaks a second protocol.
+ * - **OpenAI / Azure** — a real Files API. `purpose` and `expires_after` honoured.
+ * - **Gemini** — a Files API with a **fixed 48 h retention**. `purpose` and
+ *   `expires_after` are accepted and silently ignored, and uploading takes a
+ *   two-step resumable exchange that the transport hides.
+ * - **Vertex AI** — no Files API at all; not implemented, and its transport will
+ *   report `capabilities.files: false`.
  *
- * Signatures are final. `capabilities.files` already tells a caller whether the
- * endpoint could serve these at all, which is answerable today without spending a
- * request.
+ * `id` is opaque and differs per endpoint (`file-…`, `files/…`, `gs://…`). Never
+ * parse it.
  */
 
-import { HelixError } from '../../core/index.js';
+import { expectOperation } from '../../core/index.js';
 import type { FileObject, FilesCreateParams } from '../../core/index.js';
 import type { ResourceContext } from '../context.js';
-
-const NOT_IMPLEMENTED =
-  'files.* is not implemented yet: the dialects have no files routes, and uploads ' +
-  'need multipart support in WireRequest.body.';
 
 export class Files {
   constructor(private readonly ctx: ResourceContext) {}
 
-  private fail(): Promise<never> {
-    return Promise.reject(
-      new HelixError({
-        category: 'server_error',
-        message: NOT_IMPLEMENTED,
-        provider: this.ctx.dialect.name,
-      }),
-    );
+  /**
+   * Uploads a file.
+   *
+   * The bytes go in as a `Uint8Array` — `readFile()` returns a `Buffer`, which is
+   * one — and the whole file is held in memory. Multipart assembly, boundaries and
+   * any provider-specific upload protocol are handled below this layer.
+   */
+  create(params: FilesCreateParams): Promise<FileObject> {
+    return this.ctx.guard(async () => {
+      const op = this.ctx.operation({ operation: 'files.create', file: params });
+      const res = await this.ctx.send(this.ctx.encode(op));
+      return expectOperation(
+        this.ctx.decode(res, op),
+        'files.create',
+        this.ctx.dialect.name,
+      ).file;
+    });
   }
 
-  create(_params: FilesCreateParams): Promise<FileObject> {
-    return this.fail();
-  }
-
-  get(_id: string): Promise<FileObject> {
-    return this.fail();
+  get(id: string): Promise<FileObject> {
+    return this.ctx.guard(async () => {
+      const op = this.ctx.operation({ operation: 'files.get', fileId: id });
+      const res = await this.ctx.send(this.ctx.encode(op));
+      return expectOperation(
+        this.ctx.decode(res, op),
+        'files.get',
+        this.ctx.dialect.name,
+      ).file;
+    });
   }
 
   list(): Promise<FileObject[]> {
-    return this.fail();
+    return this.ctx.guard(async () => {
+      const op = this.ctx.operation({ operation: 'files.list' });
+      const res = await this.ctx.send(this.ctx.encode(op));
+      return expectOperation(
+        this.ctx.decode(res, op),
+        'files.list',
+        this.ctx.dialect.name,
+      ).files;
+    });
   }
 
-  delete(_id: string): Promise<{ id: string; deleted: true }> {
-    return this.fail();
+  delete(id: string): Promise<{ id: string; deleted: true }> {
+    return this.ctx.guard(async () => {
+      const op = this.ctx.operation({ operation: 'files.delete', fileId: id });
+      const res = await this.ctx.send(this.ctx.encode(op));
+      return expectOperation(
+        this.ctx.decode(res, op),
+        'files.delete',
+        this.ctx.dialect.name,
+      ).deleted;
+    });
   }
 }
