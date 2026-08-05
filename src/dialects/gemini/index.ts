@@ -40,6 +40,7 @@ function requireGeneration(op: DecodedRequest): void {
 
 export const geminiDialect: Dialect = {
   name: 'gemini',
+  defaultSurface: 'gemini.generate',
 
   decodeRequest(req: WireRequest): DecodedRequest {
     const match = matchRoute(req.method, req.path);

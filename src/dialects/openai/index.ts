@@ -75,6 +75,7 @@ function requireGeneration(op: DecodedRequest): void {
 
 export const openaiDialect: Dialect = {
   name: 'openai',
+  defaultSurface: 'openai.chat',
 
   decodeRequest(req: WireRequest): DecodedRequest {
     const match = matchRoute(req.method, req.path);

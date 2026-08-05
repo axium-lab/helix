@@ -29,10 +29,23 @@ import type {
   HelixResponse,
   WireRequest,
   WireResponse,
+  WireSurface,
 } from '../core/index.js';
 
 export interface Dialect {
   readonly name: DialectName;
+
+  /**
+   * The surface to use when nobody specified one.
+   *
+   * Needed by the SDK: `helix.responses.create()` builds a `DecodedRequest` from
+   * scratch rather than decoding some client's wire format, so there is no source
+   * surface to carry over — but `encodeRequest` needs one to choose a route.
+   *
+   * `openai.chat` for OpenAI, because it is what the whole compatible ecosystem
+   * implements; `gemini.generate` for Gemini, which has only one.
+   */
+  readonly defaultSurface: WireSurface;
 
   /**
    * Raw HTTP request → IR.
