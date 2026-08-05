@@ -27,6 +27,30 @@ export interface SseFrame {
 }
 
 /**
+ * Serialises one SSE frame.
+ *
+ * The inverse of `parseSse`, and it lives here for the same reason: framing is
+ * generic HTTP work. What each frame *means* stays with the dialect — this only
+ * knows how to put a field on the wire.
+ *
+ * Multi-line data is split across repeated `data:` lines, as the spec requires. A
+ * raw newline inside a single `data:` line would terminate the field early and
+ * silently truncate everything after it.
+ */
+export function formatSse(frame: SseFrame): Uint8Array {
+  const lines: string[] = [];
+
+  if (frame.event !== undefined) lines.push(`event: ${frame.event}`);
+  if (frame.id !== undefined) lines.push(`id: ${frame.id}`);
+  if (frame.retry !== undefined) lines.push(`retry: ${frame.retry}`);
+
+  for (const line of frame.data.split('\n')) lines.push(`data: ${line}`);
+
+  // The blank line is the frame terminator, hence the double newline.
+  return new TextEncoder().encode(`${lines.join('\n')}\n\n`);
+}
+
+/**
  * Parses a byte stream into SSE frames.
  *
  * Two details that are easy to get wrong and are handled here once:

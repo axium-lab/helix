@@ -28,7 +28,7 @@ export type {
   GeminiTransportConfig,
 };
 
-export { parseSse } from './sse.js';
+export { parseSse, formatSse } from './sse.js';
 export type { SseFrame } from './sse.js';
 export { resolveUrl, DEFAULT_TIMEOUT_MS } from './http.js';
 
