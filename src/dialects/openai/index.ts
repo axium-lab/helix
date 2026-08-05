@@ -106,11 +106,26 @@ export const openaiDialect: Dialect = {
 
     const source = { dialect: 'openai', surface: match.surface } as const;
 
-    if (match.operation === 'models.list') {
-      return { operation: 'models.list', source };
-    }
-    if (match.operation === 'models.get') {
-      return { operation: 'models.get', model: match.model, source };
+    switch (match.operation) {
+      case 'models.list':
+        return { operation: 'models.list', source };
+      case 'models.get':
+        return { operation: 'models.get', model: match.model, source };
+      case 'files.list':
+        return { operation: 'files.list', source };
+      case 'files.get':
+        return { operation: 'files.get', fileId: match.fileId, source };
+      case 'files.delete':
+        return { operation: 'files.delete', fileId: match.fileId, source };
+      case 'files.create':
+        throw new HelixError({
+          category: 'server_error',
+          message:
+            'Decoding a file upload is not implemented yet: the multipart body is not parsed back into FilesCreateParams.',
+          provider: PROVIDER,
+        });
+      default:
+        break;
     }
 
     const decoded = isResponsesSurface(match.surface)
