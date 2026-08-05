@@ -33,6 +33,7 @@ import {
   encodeModelGet,
 } from './models.js';
 import { decodeGenerateStream } from './stream.js';
+import { encodeGenerateStream } from './stream.encode.js';
 import { PROVIDER } from './shared.js';
 
 /**
@@ -164,13 +165,8 @@ export const geminiDialect: Dialect = {
     return decodeGenerateStream(chunks, op);
   },
 
-  // eslint-disable-next-line require-yield
-  async *encodeStream(): AsyncIterable<Uint8Array> {
-    throw new HelixError({
-      category: 'server_error',
-      message: 'Streaming is not implemented for the gemini dialect yet.',
-      provider: PROVIDER,
-    });
+  encodeStream(events: AsyncIterable<HelixEvent>): AsyncIterable<Uint8Array> {
+    return encodeGenerateStream(events);
   },
 
   encodeError,
