@@ -57,18 +57,17 @@ turns the problem into **N+M** instead of **N×M**.
 
 ## 2. DIALECTS — the translators
 
-**What it is:** a dialect knows how to speak **one** format (OpenAI's,
-Anthropic's, Gemini's) and translate it into the common language, in both
-directions.
+**What it is:** a dialect knows how to speak **one** wire format — OpenAI's or
+Gemini's today — and translate it into the common language, in both directions.
 
 **The rule that defines it:** a dialect **never touches the network**. It knows no
 URLs and no API keys. It takes text in and gives text back. It is a pure function,
 which is why it gets tested against sample files, in milliseconds, with no
 credentials.
 
-There are three, at full parity with none second-class: `dialects.openai`,
-`dialects.anthropic` and `dialects.gemini`. Anthropic did not exist in v0.1 and
-arrives as first-class support in the rewrite.
+There are **two** today: `dialects.openai` and `dialects.gemini`, both complete.
+`dialects.anthropic` does not exist — the registry is typed so that reaching for it
+is a compile error rather than an `undefined` at runtime.
 
 ### Its methods
 
@@ -92,18 +91,26 @@ request that provider understands: verb, path, body and query.
 Used to **go out** towards the provider. This is where Gemini decides to put the
 model in the URL and OpenAI puts it in the body.
 
-**`decodeResponse(httpResponse, operation)` → `HelixResponse`**
+**`decodeResponse(httpResponse, operation)` → decoded response**
 
 Takes what the provider answered and translates it into the common language. It
 also needs the original operation, because a response often cannot be interpreted
 without knowing what was asked.
 
+The result is labelled with the operation it answers — a model list is not a
+`HelixResponse`, and a caller has to be able to tell them apart without inspecting
+the payload.
+
 Used to **understand what came back**.
 
-**`encodeResponse(helixResponse, operation)` → httpResponse**
+**`encodeResponse(decodedResponse, operation)` → httpResponse**
 
 The inverse. Takes a response in the common language and writes it in that
 provider's format.
+
+A proxy hands this exactly what `decodeResponse` produced, unopened: it does not
+necessarily know which operation it is relaying. Only the SDK, which always does,
+unwraps first.
 
 Used to **hand the client something its SDK recognises**. It is the proxy's last
 line.
@@ -116,15 +123,20 @@ format that dialect uses.
 It exists so that **the client's `catch` keeps working**. Without it, correct
 responses translate fine and failures break.
 
-**`decodeStream(chunks)` → stream of `HelixEvent`**
+**`decodeStream(chunks, operation)` → stream of `HelixEvent`**
 
 Takes the chunks arriving over the open connection and converts them into
 common-language events, one at a time, as they arrive.
 
-**`encodeStream(events)` → chunks**
+**`encodeStream(events, operation)` → chunks**
 
 The inverse: takes common-language events and writes them in that provider's
 streaming format.
+
+Both need the operation for a reason that only shows up in practice: **the
+streaming format differs per surface, not just per provider.** OpenAI's two
+surfaces stream completely differently — one sends anonymous chunks ending in a
+`[DONE]` marker, the other sends ten kinds of named event and no marker at all.
 
 ### The symmetry, in one sentence
 
@@ -145,11 +157,25 @@ and makes the call.
 
 This split fixes v0.1's design mistake: **Azure is not a different format, it is a
 different address**. It speaks the same language as OpenAI but lives at another URL
-and authenticates differently. Same story for Vertex against Gemini.
+and authenticates differently — and adding it required **no translation code at
+all**, which is the clearest evidence the split was right.
 
-They are: `OpenAITransport`, `AzureTransport`, `GeminiTransport`,
-`VertexTransport`, `AnthropicTransport` and `OpenAICompatibleTransport` (Groq,
-Ollama, OpenRouter…).
+Four exist today: `OpenAITransport`, `AzureTransport`, `GeminiTransport` and
+`OpenAICompatibleTransport` (Groq, Ollama, OpenRouter, vLLM…). Vertex AI and
+Anthropic are not implemented.
+
+### The rule has two documented exceptions
+
+Both are transports that must read a body, which the rule forbids:
+
+- **Azure** needs the deployment name for its URL, and on Azure the deployment is
+  chosen per request — it lives in `body.model`, where the dialect put it.
+- **Gemini's file upload** is a two-step exchange: start, read a URL from a
+  response header, then send the bytes. One logical operation, two HTTP requests,
+  and `encodeRequest` returns only one.
+
+Both are annotated in the code. **A third would mean the contract should grow
+multi-step operations rather than keep collecting exceptions.**
 
 ### Its methods
 
@@ -256,6 +282,45 @@ client receives OpenAI format
 
 Gemini's translator never learned that OpenAI exists. That is the whole design.
 
+Streaming is the same journey with a different cargo: `decodeStream` instead of
+`decodeResponse`, `encodeStream` instead of `encodeResponse`, and events flowing
+instead of one payload.
+
+---
+
+## 5. The accumulator — turning a trickle back into an object
+
+Streaming arrives in pieces, but eventually you want the finished thing. That is
+`eventsToResponse`, and the `ResponseAccumulator` behind it.
+
+```
+response.start   { id, model }
+content.delta    "Hel"
+content.delta    "lo, wor"
+content.delta    "ld"
+response.delta   { finish_reason, usage }
+                       ↓
+{ output_text: 'Hello, world', finish_reason: 'end_turn', usage: {…} }
+```
+
+It exists for three reasons, and the first is not optional: the terminal event
+`response.done` carries the assembled `HelixResponse`, so **someone has to assemble
+it**. A dialect has to accumulate anyway, to know when a block of content ends. And
+if it were not shared, each dialect would grow its own — subtly different, so the
+same stream would produce one answer through OpenAI and another through Gemini.
+
+**The part that is not obvious: tool arguments.** Text concatenates trivially. Tool
+arguments arrive as fragments of an incomplete JSON string —`{"city"`, `:"Par`,
+`is"}`— and none parses on its own. So they are buffered as text and only turned
+into an object when the block closes.
+
+```ts
+const res = await eventsToResponse(helix.responses.stream(params), 'openai');
+```
+
+Which also means **`create` is `stream` drained to its end**: asking and waiting is
+streaming where you ignore the intermediate steps.
+
 ---
 
 ## Summary table
@@ -266,3 +331,15 @@ Gemini's translator never learned that OpenAI exists. That is the whole design.
 | **dialects** | wire formats | URLs, credentials, other dialects | **no** |
 | **transports** | URLs, credentials | wire formats | **yes** |
 | **Helix** | pairing the two | — | via transport |
+
+---
+
+## What exists today
+
+| | Built |
+|---|---|
+| Dialects | `openai` (two surfaces), `gemini` — **no `anthropic`** |
+| Transports | OpenAI, Azure, OpenAI-compatible, Gemini — **no Vertex, no Anthropic** |
+| Operations | generation, streaming, models, files, connection check |
+
+The compatibility tables in [`README.md`](./README.md) have the detail.

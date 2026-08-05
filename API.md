@@ -1,16 +1,13 @@
 # Helix — public surface
 
-> The package's API design for the rewrite (branch `refactor`).
-> A working document: what is settled is written in the present tense; what is not
-> lives under [Open decisions](#open-decisions).
-
-Helix is an npm package with no server and no process of its own. It covers two use
-cases from one engine: **dialect translation** (consumed by **Axium**, which is
-what exposes HTTP) and a **provider-agnostic SDK** (consumed by application code).
+Reference for what the package exports. For the reasoning behind the design see
+[`CONCEPTS.md`](./CONCEPTS.md); for what is and is not implemented see the
+compatibility tables in [`README.md`](./README.md).
 
 ## Convention
 
-**Classes where there is state or configuration; plain objects where things are pure functions.**
+**Classes where there is state or configuration; plain objects where things are
+pure functions.**
 
 ```ts
 new Helix({ transport })                    // carries config → class
@@ -18,17 +15,17 @@ new AzureTransport({ apiKey, baseUrl })     // carries credentials → class
 dialects.openai.decodeRequest(wire)         // pure function → plain object
 ```
 
-Dialects have nothing to instantiate: they hold no credentials, touch no network
-and are deterministic.
+Dialects hold no credentials, touch no network and are deterministic, so there is
+nothing to instantiate.
 
 ---
 
 ## 1. `Helix` — the SDK
 
 ```ts
-import { Helix } from '@axium-lab/helix';
+import { Helix, OpenAITransport } from '@axium-lab/helix';
 
-const helix = new Helix({ transport });
+const helix = new Helix({ transport: new OpenAITransport({ apiKey }) });
 ```
 
 ```ts
@@ -41,25 +38,42 @@ class Helix {
   readonly test: Test;
 
   readonly transport: Transport;
-  readonly capabilities: Capabilities;
+  readonly dialect: Dialect;
+  /** Synchronous; spends no network. */
+  get capabilities(): Capabilities;
 
-  /** @internal — every resource goes through here; the single HelixError mapping point */
-  protected request<T>(op: DecodedRequest): Promise<T>;
+  /** @internal Single point where anything thrown becomes a HelixError. */
+  protected guard<T>(fn: () => Promise<T>): Promise<T>;
+}
+
+interface HelixConfig {
+  transport: Transport;
+  /** Resolved from `transport.dialect` when omitted. */
+  dialect?: Dialect;
+  /** Policy for parameters the target cannot express. Defaults to warning. */
+  encodeOptions?: EncodeOptions;
+  /** Called when encoding drops or alters something. */
+  onWarning?: (warnings: HelixWarning[]) => void;
 }
 ```
 
-Having error mapping live in one inherited method replaces v0.1's
-`wrapError(adapter.files, mapError)`, which forced you to wrap each resource by
-hand and to remember doing it for every new resource.
+`guard` is `protected` so a subclass can wrap every call:
 
-`Helix` is extensible by design: `class AxiumHelix extends Helix` allows adding
-telemetry, caching or rate limiting in the parent project without Helix knowing.
+```ts
+class AxiumHelix extends Helix {
+  protected override async guard<T>(fn: () => Promise<T>): Promise<T> {
+    // telemetry, caching, retries…
+    return super.guard(fn);
+  }
+}
+```
 
 ### Resources
 
 ```ts
 class Responses {
   create(params: HelixRequest): Promise<HelixResponse>;
+  /** Not async: returns an iterable immediately; the request goes out on iteration. */
   stream(params: HelixRequest): AsyncIterable<HelixEvent>;
 }
 
@@ -71,127 +85,112 @@ class Files {
 }
 
 class Models {
+  /** In the provider's own order, deliberately not sorted. */
   list(): Promise<ModelInfo[]>;
   get(id: string): Promise<ModelInfo>;
 }
 
 class Test {
-  connection(): Promise<boolean>;   // never throws
+  /** Never throws. Uses the model route: no tokens generated, nothing billed. */
+  connection(): Promise<boolean>;
 }
 ```
 
-### Usage
-
-```ts
-const res = await helix.responses.create({ model, input });
-
-for await (const ev of helix.responses.stream({ model, input })) { /* … */ }
-
-const f = await helix.files.create({ file });
-await helix.files.delete(f.id);
-
-const models = await helix.models.list();
-```
-
-`helix.capabilities` is **synchronous** and spends no network: it makes it possible
-to answer "this provider does not support files" without burning a call.
-
 ---
 
-## 2. Transports — auth, URL and endpoint quirks
+## 2. Transports
 
-A transport is **(wire dialect) + (transport/auth) + (endpoint)**. It is what
-dissolves v0.1's conflated axes: `azure` is not a dialect, it is an endpoint that
-speaks the OpenAI dialect with its own auth.
+A transport is **(wire dialect) + (auth) + (endpoint)**.
 
 ```ts
 interface Transport {
-  readonly dialect: DialectName;         // which wire this endpoint speaks
+  readonly dialect: DialectName;
   readonly capabilities: Capabilities;
 
-  prepare(req: WireRequest): Promise<WireRequest>;   // baseUrl + auth + api-version
+  /** Adds base URL, auth, any mandated parameter. `send` calls this already. */
+  prepare(req: WireRequest): Promise<WireRequest>;
+  /** Does NOT throw on an HTTP error status — only when there is no response. */
   send(req: WireRequest): Promise<WireResponse>;
   sendStream(req: WireRequest): AsyncIterable<Uint8Array>;
 }
 ```
 
 ```ts
-new OpenAITransport({ apiKey, baseUrl? })
-new AzureTransport({ apiKey, baseUrl, apiVersion })
-new GeminiTransport({ apiKey })
-new VertexTransport({ projectId, location, credentials, bucketUri? })
-new AnthropicTransport({ apiKey, version? })
-new OpenAICompatibleTransport({ apiKey, baseUrl })   // groq, ollama, openrouter…
+new OpenAITransport({ apiKey, baseUrl?, organization?, project? })
+new AzureTransport({ apiKey, baseUrl, apiVersion, deployment? })
+new GeminiTransport({ apiKey, baseUrl? })
+new OpenAICompatibleTransport({ baseUrl, apiKey?, capabilities? })
 ```
 
-Equivalent sugar, if the shorter form reads better at the call site:
+All accept `timeoutMs` and `fetchImpl`. Equivalent factories exist as
+`transports.openai(config)` and so on.
 
-```ts
-transports.openai({ apiKey })
-transports.azure({ apiKey, baseUrl, apiVersion })
-transports.vertex({ projectId, location, credentials })
-```
+**Not implemented:** `VertexTransport`, `AnthropicTransport`.
 
-Cases this axis resolves with no new code: `VertexTransport` serves
-`capabilities.files` through Google Cloud Storage; `AzureTransport` injects
-`api-version`; any OpenAI-compatible vendor comes in through
-`OpenAICompatibleTransport`.
+### Why `send` does not throw on a 4xx
+
+Only a dialect can read its provider's error body, and there is a lot hidden in
+there — Google reports an invalid API key as HTTP 400 `INVALID_ARGUMENT`, with the
+truth in `details[].reason`. So a 429 is a `WireResponse` with `status: 429`, and
+`decodeResponse` is what turns it into a `HelixError`.
+
+A failure with *no* response — DNS, refused connection, timeout — does throw,
+because there is no `WireResponse` to return.
 
 ---
 
-## 3. Dialects — pure translation, no network
+## 3. Dialects
 
 ```ts
 import { dialects } from '@axium-lab/helix';
 
-dialects.openai
-dialects.anthropic
-dialects.gemini
+dialects.openai   // ✅
+dialects.gemini   // ✅
+// dialects.anthropic — does not exist; the registry is a partial record, so this
+// is a compile error rather than an undefined at runtime.
 ```
-
-All three are at **full parity**: the same methods in both directions, with no
-second-class dialect. `anthropic` is new in the rewrite (it did not exist in v0.1)
-and its additional role is to serve as proof that the design admits a new format
-without touching `core/`.
 
 ```ts
 interface Dialect {
   readonly name: DialectName;
+  /** Used by the SDK, which builds requests with no incoming surface to preserve. */
+  readonly defaultSurface: WireSurface;
 
+  /** Throws HelixError: `not_found` for an unserved path, `invalid_request` for a bad body. */
   decodeRequest(req: WireRequest): DecodedRequest;
   encodeRequest(op: DecodedRequest, opts?: EncodeOptions): EncodedRequest;
-  decodeResponse(res: WireResponse, op: DecodedRequest): HelixResponse;
-  encodeResponse(res: HelixResponse, op: DecodedRequest): WireResponse;
+  /** Throws HelixError when the response carries an error status. */
+  decodeResponse(res: WireResponse, op: DecodedRequest): DecodedResponse;
+  encodeResponse(res: DecodedResponse, op: DecodedRequest): WireResponse;
 
-  decodeStream(chunks: AsyncIterable<Uint8Array>): AsyncIterable<HelixEvent>;
-  encodeStream(events: AsyncIterable<HelixEvent>): AsyncIterable<Uint8Array>;
+  decodeStream(chunks: AsyncIterable<Uint8Array>, op: DecodedRequest): AsyncIterable<HelixEvent>;
+  encodeStream(events: AsyncIterable<HelixEvent>, op: DecodedRequest): AsyncIterable<Uint8Array>;
 
   encodeError(err: HelixError): WireResponse;
 }
 ```
 
-Pure functions, testable against fixtures and with no credentials.
+`encodeRequest` returns a **complete** `WireRequest` — method, path, query, headers,
+body — not just a body. That is what lets Gemini put the model in the URI while
+OpenAI puts it in the body.
 
-`encodeRequest` returns a **complete** `WireRequest`, not just the body: that is
-what lets Gemini put the model in the URI (`/v1beta/models/x:generateContent`) and
-OpenAI put it in the body, each dialect deciding its own HTTP shape.
+Both streaming methods take `op` because **the streaming format differs per
+surface, not just per dialect**: `chat/completions` emits `chat.completion.chunk`
+terminated by `[DONE]`, while `/v1/responses` emits ten named SSE events and no
+sentinel.
 
-`decodeResponse` and `encodeResponse` receive the `DecodedRequest` because
-interpreting a response usually requires context from the request: the model asked
-for, whether it was streaming, the schema requested.
-
-`encodeError` exists because a proxy that translates correct responses but returns
-errors in a foreign format breaks client SDKs, which `catch` on concrete shapes.
+`encodeError` exists because a proxy that translates successes but returns
+foreign-shaped errors breaks client SDKs, which `catch` on concrete shapes.
 
 ### Wire
 
 ```ts
 interface WireRequest {
-  method: 'GET' | 'POST' | 'DELETE';
-  path: string;                          // '/v1/chat/completions'
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  path: string;                          // dialect-relative, never absolute
   query?: Record<string, string>;
-  headers?: Record<string, string>;
-  body?: unknown;
+  headers?: Record<string, string>;      // lowercase keys, by contract
+  body?: unknown;                        // JSON, string, bytes or MultipartBody
 }
 
 interface WireResponse {
@@ -199,31 +198,60 @@ interface WireResponse {
   headers?: Record<string, string>;
   body: unknown;
 }
+
+interface MultipartBody {
+  kind: 'multipart';
+  parts: MultipartPart[];
+}
+
+interface MultipartPart {
+  name: string;
+  value: string | Uint8Array;
+  filename?: string;      // its presence makes the part an attachment
+  contentType?: string;
+}
 ```
 
-`headers` are part of the contract, not an extra: `anthropic-version` changes the
-expected shape, auth lives there (`x-api-key` / `Authorization` / `api-key`), and
-`Accept: text/event-stream` may be the only signal that streaming was requested.
+`MultipartBody` is plain data rather than a `FormData` so dialects stay
+inspectable and testable; the transport builds the real thing at the last moment,
+and removes any `content-type` so `fetch` can generate the boundary.
 
-### `DecodedRequest`
-
-The `path` is the only thing revealing which operation was requested, so the result
-declares it and the consumer can `switch` without guessing:
+### Operations
 
 ```ts
-type DecodedRequest =
+type DecodedOperation =
   | { operation: 'responses.create'; stream: boolean; request: HelixRequest }
   | { operation: 'models.list' }
   | { operation: 'models.get'; model: string }
-  | { operation: 'files.create'; file: HelixFileUpload }
-  | { operation: 'files.get' | 'files.delete'; fileId: string }
+  | { operation: 'files.create'; file: FilesCreateParams }
+  | { operation: 'files.get'; fileId: string }
+  | { operation: 'files.delete'; fileId: string }
   | { operation: 'files.list' };
+
+type DecodedRequest = DecodedOperation & { source: RequestSource };
+
+type DecodedResponse =
+  | { operation: 'responses.create'; response: HelixResponse }
+  | { operation: 'models.list'; models: ModelInfo[] }
+  | { operation: 'models.get'; model: ModelInfo }
+  | { operation: 'files.create'; file: FileObject }
+  | { operation: 'files.get'; file: FileObject }
+  | { operation: 'files.list'; files: FileObject[] }
+  | { operation: 'files.delete'; deleted: { id: string; deleted: true } };
+
+/** Narrows for a caller that knows what it asked for. Throws if the arm differs. */
+function expectOperation<K extends HelixOperationName>(
+  decoded: DecodedResponse,
+  operation: K,
+  provider?: string,
+): Extract<DecodedResponse, { operation: K }>;
 ```
 
-### Fidelity loss, made explicit
+A **proxy passes the `DecodedResponse` straight through** from `decodeResponse` to
+`encodeResponse` — it does not necessarily know which operation it is relaying.
+Only the SDK, which always does, narrows with `expectOperation`.
 
-Cross-dialect translation is not lossless: OpenAI's `logprobs` does not exist on
-Gemini. The policy is part of the interface, not implicit behaviour.
+### Fidelity loss
 
 ```ts
 interface EncodeOptions {
@@ -232,26 +260,24 @@ interface EncodeOptions {
 
 interface EncodedRequest {
   wire: WireRequest;
-  warnings: HelixWarning[];    // [{ code: 'unsupported_param', param: 'logprobs' }]
+  warnings: HelixWarning[];   // empty array, never undefined
+}
+
+interface HelixWarning {
+  code: 'unsupported_param' | 'unsupported_content' | 'lossy_conversion' | 'dropped_passthrough';
+  message: string;
+  param?: string;
 }
 ```
 
-Axium can propagate those warnings in a header and so find out what is being lost
-in production, instead of discovering it through a support ticket.
-
-### Shortcut
-
-```ts
-await translate({ from: dialects.openai, to: transport, request: wireIn });
-```
+Real cases this reports rather than swallowing: `top_k` going to OpenAI,
+`parallel_tool_calls` going to Gemini, `expires_after` going to Gemini Files, and
+JSON Schema keys Gemini rejects — including `additionalProperties`, which OpenAI's
+own structured-output documentation recommends.
 
 ---
 
-## 4. Core — contract and helpers
-
-```ts
-import { HelixError, isHelixError, HelixObject } from '@axium-lab/helix';
-```
+## 4. Core
 
 ```ts
 class HelixError extends Error {
@@ -260,28 +286,55 @@ class HelixError extends Error {
   httpStatus: number;                    // always a number
   requestId?: string;
   meta?: Record<string, unknown>;        // raw provider body
-  cause?: unknown;
+  /** Whether retrying could plausibly succeed. */
+  get retryable(): boolean;
 }
 
-isHelixError(err): err is HelixError
+function isHelixError(err: unknown): err is HelixError;
+function defaultStatusFor(category: HelixErrorCategory): number;
 
-HelixObject.Response | HelixObject.File | HelixObject.Model
+const HelixObject: { Response: 'response'; Model: 'model'; File: 'file' };
 ```
 
 Categories: `auth_error`, `permission_denied`, `not_found`, `rate_limit`,
 `quota_exceeded`, `content_filter`, `invalid_request`, `server_error`, `timeout`,
 `connection_error`, `unknown`.
 
-`httpStatus` is never `undefined`: when the provider gave no HTTP response it falls
-back to `502` for `connection_error`, `504` for `timeout` and `500` otherwise, so it
-stays forwardable as-is.
+`httpStatus` is never `undefined`: with no HTTP response it falls back to `502`
+for `connection_error`, `504` for `timeout` and the category's own status
+otherwise, so it stays forwardable as-is.
+
+`isHelixError` checks a `Symbol.for` brand rather than using `instanceof`, so it
+still works when a consumer ends up with two copies of the package.
+
+### Streaming helpers
+
+```ts
+class ResponseAccumulator {
+  constructor(provider: string, raw?: unknown);
+  push(event: HelixEvent): void;
+  /** Callable mid-stream, for progressive rendering. Does not consume buffers. */
+  build(): HelixResponse;
+  get done(): boolean;
+}
+
+/** Drains a stream into one response. */
+function eventsToResponse(
+  events: AsyncIterable<HelixEvent>,
+  provider: string,
+): Promise<HelixResponse>;
+```
+
+```ts
+const res = await eventsToResponse(helix.responses.stream(params), 'openai');
+```
 
 ---
 
-## 5. IR — the intermediate model
+## 5. The IR
 
-The IR is a **superset of the wire**, not an ergonomic simplification. Ergonomics
-live in the `Helix` class; the IR prioritises fidelity.
+A **superset of the wire**, not an ergonomic simplification — ergonomics live in
+the `Helix` class.
 
 ```ts
 interface HelixRequest {
@@ -290,6 +343,7 @@ interface HelixRequest {
   instructions?: string;
   tools?: HelixTool[];
   tool_choice?: HelixToolChoice;
+  parallel_tool_calls?: boolean;
   temperature?: number;
   top_p?: number;
   top_k?: number;
@@ -297,19 +351,74 @@ interface HelixRequest {
   stop?: string[];
   seed?: number;
   n?: number;
+  presence_penalty?: number;
+  frequency_penalty?: number;
   text?: { format?: HelixResponseFormat };
   reasoning?: { effort?: 'low' | 'medium' | 'high'; max_tokens?: number };
-
-  passthrough?: Record<string, unknown>;   // whatever the dialect did not recognise
+  user?: string;
+  /** Whatever the source dialect did not recognise, kept verbatim. */
+  passthrough?: Record<string, unknown>;
 }
 ```
 
-`passthrough` is what prevents silent loss: whatever `decodeRequest` cannot map is
-not discarded but kept, and `encodeRequest` decides whether to forward it.
+Content parts are shared between input and output, so replaying a turn is a move
+rather than a conversion:
 
-`metadata` on responses is `{ provider: string; raw: unknown }` — never a closed
-`Record<ProviderKind, …>`, which forced the public type to know the list of
-providers.
+```ts
+type InputContentPart = InputText | InputFile | InputToolCall | InputToolResult;
+type OutputContentPart = OutputText | OutputRefusal | OutputToolCall | OutputReasoning;
+```
+
+`InputToolResult` carries **both** `tool_call_id` and `name`, because OpenAI
+correlates by id and Gemini correlates by name only. `InputToolCall` carries both
+`arguments` (parsed) and `raw_arguments` (verbatim), because OpenAI sends a JSON
+string and Gemini sends an object.
+
+```ts
+interface HelixResponse {
+  id: string;
+  object: 'response';
+  created_at: number | null;             // null: Gemini sends no timestamp
+  completed_at: number | null;
+  status: 'completed' | 'incomplete' | 'in_progress' | 'failed';
+  finish_reason: HelixFinishReason | null;
+  error: unknown | null;
+  model: string;
+  output: OutputItem[];                  // can be empty: a Gemini safety block has no content
+  output_text: string;
+  usage: HelixUsage;
+  metadata: { provider: string; raw: unknown };
+}
+```
+
+`finish_reason` is **derived, never trusted**: OpenAI reports a tool call as
+`tool_calls` while Gemini reports the identical event as `STOP`, and `/v1/responses`
+sends no finish reason at all.
+
+### Events
+
+```ts
+type HelixEvent =
+  | { type: 'response.start'; id: string; model: string; created_at: number | null }
+  | { type: 'content.start'; output_index: number; content_index: number; part: OutputContentPart }
+  | { type: 'content.delta'; output_index: number; content_index: number; delta: HelixDelta }
+  | { type: 'content.stop'; output_index: number; content_index: number }
+  | { type: 'response.delta'; finish_reason?: HelixFinishReason; usage?: HelixUsage }
+  | { type: 'response.done'; response: HelixResponse }
+  | { type: 'error'; error: HelixError };
+
+type HelixDelta =
+  | { type: 'text'; text: string }
+  | { type: 'reasoning'; text: string }
+  | { type: 'tool_arguments'; partial: string };
+```
+
+`tool_arguments` carries a fragment that is **not valid JSON on its own** —
+concatenate before parsing. OpenAI streams them in pieces; Gemini sends them whole,
+so its encoder buffers until the block closes and its decoder emits a single delta.
+
+A mid-stream failure is an `error` **event**, not a thrown exception: the consumer
+may already have rendered half an answer, and throwing would discard that context.
 
 ---
 
@@ -317,103 +426,79 @@ providers.
 
 ```ts
 // entry and configuration
-Helix, HelixConfig, Capabilities
-Dialect, DialectName, Transport
+Helix, HelixConfig, Capabilities, Dialect, DialectName, Transport
 
 // wire
-WireRequest, WireResponse
-DecodedRequest, EncodedRequest, EncodeOptions, HelixWarning
+WireRequest, WireResponse, HttpMethod, MultipartBody, MultipartPart
+DecodedRequest, DecodedOperation, DecodedResponse, HelixOperationName
+EncodedRequest, EncodeOptions, HelixWarning, HelixWarningCode
+RequestSource, WireSurface
 
 // request IR
 HelixRequest, InputMessage, InputContentPart, InputText, InputFile
-HelixTool, HelixToolChoice, HelixResponseFormat, HelixRole
+InputToolCall, InputToolResult, HelixTool, HelixToolChoice
+HelixResponseFormat, HelixRole
 
 // response IR
-HelixResponse, OutputItem, OutputMessage, OutputToolCall
-OutputContentPart, OutputTextPart, RefusalPart
-HelixEvent, HelixUsage, HelixResponseStatus, HelixFinishReason
+HelixResponse, HelixResponseMetadata, OutputItem, OutputMessage
+OutputContentPart, OutputText, OutputRefusal, OutputToolCall, OutputReasoning
+HelixUsage, HelixResponseStatus, HelixFinishReason
+
+// streaming
+HelixEvent, HelixEventType, HelixDelta, ResponseStartEvent, ContentStartEvent
+ContentDeltaEvent, ContentStopEvent, ResponseDeltaEvent, ResponseDoneEvent, ErrorEvent
 
 // resources
-FileObject, FilesCreateParams, HelixFileUpload
-HelixFilePurpose, HelixFileStatus, ModelInfo
+FileObject, FilesCreateParams, HelixFilePurpose, HelixFileStatus, ModelInfo
 
 // errors
-HelixError, HelixErrorCategory
+HelixError, HelixErrorCategory, HelixErrorInit
 ```
 
-The `Dialect` and `Transport` types are public on purpose: they allow adding a
-dialect or an endpoint from outside without modifying the package.
+`Dialect` and `Transport` are public on purpose: a dialect or an endpoint can be
+added from outside without modifying the package.
+
+### Subpath exports
+
+```ts
+import { … } from '@axium-lab/helix';              // everything
+import { dialects } from '@axium-lab/helix/dialects';
+import { … } from '@axium-lab/helix/transports';
+import type { … } from '@axium-lab/helix/core';
+```
 
 ---
 
 ## 7. How Axium consumes it
 
-The whole proxy, with the symmetry on display:
-
 ```ts
 const decoded  = dialects.openai.decodeRequest(wireIn);        // client speaks OpenAI
 const { wire } = dialects.gemini.encodeRequest(decoded);       // provider speaks Gemini
-const wireOut  = await transport.send(await transport.prepare(wire));
-const ir       = dialects.gemini.decodeResponse(wireOut, decoded);
+const upstream = await transport.send(wire);
+const ir       = dialects.gemini.decodeResponse(upstream, decoded);
 const wireBack = dialects.openai.encodeResponse(ir, decoded);  // back to OpenAI
 ```
 
-On failure, the last line is replaced by `dialects.openai.encodeError(err)`, so the
-client receives the shape its SDK expects.
+On failure, the last line becomes `dialects.openai.encodeError(err)`.
 
-Helix emits a stream of IR events; turning them into SSE over the HTTP response is
-Axium's responsibility.
-
----
-
-## Out of scope for v1
-
-Not included until there is a concrete need: `embeddings`, `batches`, `images`,
-`audio`, `fine-tuning`, `helix.responses.get(id)`.
-
----
-
-## Testing
-
-Tests use **[llm-mock](https://github.com/axium-lab/llm-mock)**, the team's own
-mock server, deployed and reachable with no credentials:
+Streaming is the same shape:
 
 ```ts
-new OpenAICompatibleTransport({ baseUrl: 'https://api.llm-mock.dev/openai/v1' })
+const events   = dialects.gemini.decodeStream(transport.sendStream(wire), decoded);
+const outbound = dialects.openai.encodeStream(events, decoded);   // SSE bytes
 ```
 
-That it drops in as any other `baseUrl` is no accident: it is the payoff of
-transport being a separate axis — a mock endpoint is just another endpoint, and
-neither the dialect nor the `Helix` class needs mocking.
-
-Three levels:
-
-| Level | Against what | Network | What it validates |
-|---|---|---|---|
-| unit | fixtures on disk | no | dialects (pure functions) — the bulk of the suite |
-| mock | llm-mock over HTTP | yes | transports and assembly |
-| integration | real providers | yes | self-skips without credentials |
-
-**Pending:** confirm llm-mock's routes for the `anthropic` and `gemini` dialects.
-The `/openai/` prefix suggests one endpoint per dialect; testing all three against
-the same service depends on it.
+---
 
 ## Open decisions
 
-1. **`createHelix` as an alias** of the class, alongside `new Helix`.
-   Recommendation: the class only — two ways to do one thing is documentation debt.
-2. **Transports: classes, factories or both.** Classes stay coherent with
-   `new Helix`; factories read shorter at the call site.
-3. **`warnings`: return channel vs callback.** Returning forces
-   `{ wire, warnings }` across the API; a callback keeps it clean but is easier to
-   ignore silently.
-4. **Subpath exports** (`@axium-lab/helix/dialects`) versus everything through the
-   root. **Already declared** in `package.json` (`./core`, `./dialects`,
-   `./transports`), because adding them later would be breaking — but they are
-   trivially removable while nothing is published, and they do pin the `src/`
-   layout.
-5. **`decodeResponse` receiving `DecodedRequest`** is coupling; without it a Gemini
-   response cannot be interpreted without knowing what was asked. The alternative
-   is an explicit `context` object.
-6. **`detectDialect(wire)`** is only needed if Axium wants a catch-all route
-   instead of per-dialect prefixes.
+1. **`createHelix` as an alias** of the class. Recommendation: the class only.
+2. **`passthrough` on `HelixResponse`.** Provider extras on a response survive only
+   in `metadata.raw`. Deferred until a concrete loss justifies the change.
+3. **Explicit target surface in `EncodeOptions`.** Today `encodeRequest` infers it
+   from the source, so there is no way to say "translate this to `/responses`".
+4. **`detectDialect(wire)`** — only needed if Axium wants a catch-all route rather
+   than per-dialect prefixes.
+5. **`translate({ from, to, request })`** — the proxy shortcut, still unwritten;
+   the five lines above are the whole of it.
+6. **`normalizeHeaders` lives in `core/`** though its natural home is `transports/`.

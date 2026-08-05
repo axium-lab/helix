@@ -8,62 +8,81 @@ with pre-1.0 conventions: minor bumps signal BREAKING changes; patch bumps are s
 
 ## [Unreleased]
 
-**Status: `0.2.0` is a full rewrite, in progress on the `refactor` branch.** v0.1 is
-frozen under `old_code/` as a reference map of provider quirks — it is neither
-compiled nor tested. See [`README.md`](./README.md) for the motivation,
-[`CONCEPTS.md`](./CONCEPTS.md) for the design and [`API.md`](./API.md) for the
-public surface.
+**`0.2.0` is a complete rewrite.** v0.1 is frozen under `old_code/` as a reference
+map of provider quirks; it is neither compiled nor tested. See
+[`README.md`](./README.md) for what is and is not supported, and
+[`CONCEPTS.md`](./CONCEPTS.md) for the design.
 
 ### Added
 
-- **Project scaffolding** — `package.json` (ESM + CJS, subpath exports for
-  `./core`, `./dialects`, `./transports`), `tsconfig.json`, `vitest.config.ts`.
-  The bundler is deliberately not wired up yet: there is nothing to build until
-  `src/` exists.
-- **Zero runtime dependencies.** Provider SDKs (`openai`, `@anthropic-ai/sdk`,
-  `@google/genai`) are devDependencies used through `import type` only, to type
-  foreign wire formats without shipping them. Enforced by `verbatimModuleSyntax`.
-- **Stricter compiler settings** beyond `strict`: `noUncheckedIndexedAccess`,
-  `exactOptionalPropertyTypes`, `noImplicitOverride`,
-  `noFallthroughCasesInSwitch`.
+- **`new Helix({ transport })` replaces `createHelix(config)`.** A class, so error
+  mapping lives in one inherited method instead of wrapping each resource by hand,
+  and consumers can subclass it to add telemetry or caching.
+- **`dialects` are public API.** `openai` (both `/v1/chat/completions` and
+  `/v1/responses`) and `gemini`, each with `decodeRequest` / `encodeRequest` /
+  `decodeResponse` / `encodeResponse`, `decodeStream` / `encodeStream` and
+  `encodeError`. Pure functions, no network — this is what lets Axium translate
+  between providers over HTTP without Helix owning a server.
+- **`transports` replace `HelixProviderKind`.** The old single axis conflated three:
+  wire dialect × auth × endpoint. `OpenAITransport`, `AzureTransport`,
+  `GeminiTransport` and `OpenAICompatibleTransport` (Groq, Ollama, OpenRouter, vLLM).
+  Azure required **no translation code**: it is an endpoint speaking the `openai`
+  dialect.
+- **Streaming**, decoding and encoding, in both directions and across dialects. A
+  Gemini stream can be served to an OpenAI client and vice versa.
+- **Tool calling** throughout, including across dialects — OpenAI fragments tool
+  arguments and Gemini sends them whole, and both directions are handled.
+- **`files.*`** on OpenAI, Azure and Gemini, including Gemini's two-step resumable
+  upload protocol.
+- **`models.*`** normalised across providers.
+- **`ResponseAccumulator` and `eventsToResponse`** — assemble a stream of events
+  back into a `HelixResponse`.
+- **Zero runtime dependencies.** Provider SDKs are devDependencies used through
+  `import type` only, enforced by `verbatimModuleSyntax` and verified at build time
+  by `scripts/check-dist.mjs`, which fails the build if one reaches the emitted
+  `.d.ts`.
+- **Three test tiers**: unit against fixtures (no network, and guarded so that a
+  unit test reaching the network fails), mock against llm-mock, integration against
+  real providers with self-skipping.
 
-### Planned — BREAKING relative to `0.1.0`
+### Changed — BREAKING relative to `0.1.0`
 
-Design agreed, implementation pending. Nothing here is on disk yet.
+- **The IR is a superset of the wire, not an ergonomic simplification.**
+  `ResponsesCreateParams` carried 6 fields, so translating silently dropped client
+  parameters. Unrecognised fields are now kept in `passthrough`, and lossy
+  conversions surface as `HelixWarning` instead of vanishing.
+- **`decodeResponse` returns `DecodedResponse`**, a union discriminated by
+  operation, because a model list is not a `HelixResponse`.
+- **`metadata` on responses** is `{ provider, raw }` rather than
+  `Partial<Record<HelixProviderKind, unknown>>`, so the public type no longer has to
+  know a closed list of providers.
+- **`isHelixError` checks a `Symbol.for` brand** rather than using `instanceof`, so
+  it still works when a consumer ends up with two copies of the package.
+- **Provider SDKs dropped from runtime** in favour of raw `fetch`, so unknown fields
+  can be forwarded verbatim.
 
-- **`new Helix({ transport })` replaces the `createHelix(config)` factory.** `Helix`
-  becomes a class, so error mapping lives in a single inherited method instead of
-  wrapping each resource by hand, and consumers can extend it.
-- **`dialects` become public API.** Each dialect (`openai`, `anthropic`, `gemini`)
-  exposes `decodeRequest` / `encodeRequest` / `decodeResponse` / `encodeResponse`,
-  plus `decodeStream` / `encodeStream` and `encodeError`. Pure functions, no
-  network. This is what lets the parent project (Axium) translate between
-  providers over HTTP without Helix owning a server.
-- **`transports` replace `HelixProviderKind`.** The old single axis conflated
-  three: wire dialect × auth/transport × endpoint. `azure` is no longer a
-  provider, it is an endpoint speaking the `openai` dialect; same for `vertex`
-  against `gemini`.
-- **Anthropic support**, as a first-class dialect with full parity. It did not
-  exist in `0.1.0`.
-- **Tool calling** — `0.1.0` only modelled message output (`OutputItem =
-  OutputMessage`).
-- **Streaming** — `0.1.0` hardcoded `stream: false`. Helix will emit a stream of
-  IR events; turning those into SSE is the consumer's responsibility.
-- **The IR becomes a superset of the wire, not an ergonomic simplification.**
-  `ResponsesCreateParams` carried 6 fields, so translating silently dropped
-  client parameters (`top_p`, `seed`, `stop`, `n`, `tools`). Unrecognised fields
-  are now preserved in `passthrough`, and lossy conversions surface as
-  `HelixWarning` instead of vanishing.
-- **`metadata` shape changes** from `Partial<Record<HelixProviderKind, unknown>>`
-  to `{ provider: string; raw: unknown }`, so the public type no longer has to
-  know the closed list of providers.
-- **Provider SDKs dropped from runtime** in favour of raw `fetch`, so unknown
-  fields can be forwarded verbatim during translation.
+### Not implemented
+
+Stated here because their absence is a compatibility fact, not a roadmap:
+
+- **Anthropic** — neither dialect nor transport. `dialects.anthropic` does not
+  compile.
+- **Vertex AI** — started and reverted. It needs OAuth service-account signing and
+  has no Files API, and there is no way to verify either without live credentials.
+- **Bedrock**, and the `embeddings` / `batches` / `images` / `audio` / `fine-tuning`
+  surfaces.
+
+### Known limitations
+
+- File uploads are held in memory; there is no streaming upload.
+- Model names are not translated between providers — that is a policy decision for
+  the caller.
+- `HelixResponse` has no `passthrough`; provider extras on a response survive only
+  in `metadata.raw`.
 
 ## [0.1.0] — frozen on `main`
 
-Never published. Preserved under `old_code/`, along with 8 ADRs in
-`old_code/docs/adr/`.
+Never published. Preserved under `old_code/`, with 8 ADRs in `old_code/docs/adr/`.
 
 ### Added
 
@@ -73,13 +92,11 @@ Never published. Preserved under `old_code/`, along with 8 ADRs in
 - **Four providers:** OpenAI, Azure OpenAI, Gemini (AI Studio) and Gemini
   Enterprise (Vertex AI). (ADR-0003)
 - **`HelixError`** — one error class for every provider, with a discriminated
-  `category`, a `httpStatus` that is always a number (`502` for
-  `connection_error`, `504` for `timeout`, `500` otherwise) so it can be
-  forwarded straight to a client. (ADR-0006)
-- **Normalised `files` and `models`** across all four providers, including
-  Google Cloud Storage as the file backend for Vertex AI, which has no Files API.
-- **Test suite against [llm-mock](https://github.com/axium-lab/llm-mock)**,
-  running with no credentials and no cost.
+  `category` and a `httpStatus` that is always a number. (ADR-0006)
+- **Normalised `files` and `models`**, including Google Cloud Storage as the file
+  backend for Vertex AI, which has no Files API.
+- **Test suite against [llm-mock](https://github.com/axium-lab/llm-mock)**, running
+  with no credentials and no cost.
 
 ### Known limitations
 
@@ -105,14 +122,12 @@ before `0.1.0`. Not intended for production workloads.
 - **Custom OpenAI-compatible provider** for self-hosted or third-party endpoints.
   (ADR-0003)
 - **`FilesCreateParams`** with `file: File | Blob` and required
-  `purpose: HelixFilePurpose` (literal union mirroring OpenAI's `FilePurpose`).
-  (ADR-0005)
+  `purpose: HelixFilePurpose`. (ADR-0005)
 
 ### Removed
 
-- **BREAKING:** `provider: "custom"` removed from `HelixConfig`. The OpenAI
-  adapter already accepts an optional `baseUrl`, so any OpenAI-compatible
-  endpoint can be reached via `provider: "openai"` with `baseUrl` set.
+- **BREAKING:** `provider: "custom"` removed from `HelixConfig`. Any
+  OpenAI-compatible endpoint is reached via `provider: "openai"` with `baseUrl`.
 
 [Unreleased]: https://github.com/axium-lab/helix/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/axium-lab/helix/tree/main
