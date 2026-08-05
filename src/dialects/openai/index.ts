@@ -11,13 +11,13 @@
  * because that is what the whole OpenAI-compatible ecosystem implements.
  */
 
-import { HelixError } from '../../core/index.js';
+import { HelixError, expectOperation } from '../../core/index.js';
 import type {
   DecodedRequest,
+  DecodedResponse,
   EncodeOptions,
   EncodedRequest,
   HelixEvent,
-  HelixResponse,
   WireRequest,
   WireResponse,
   WireSurface,
@@ -57,17 +57,23 @@ function isResponsesSurface(surface: WireSurface): boolean {
 }
 
 /**
- * Guard for the operations whose responses are not modelled yet.
+ * Guard for the operations that are not implemented yet.
  *
- * `decodeResponse` is typed to return a `HelixResponse`, which a model list is
- * not. Rather than widen that return type with a shape we have not designed, the
- * unsupported operations fail loudly. See the note at the bottom of this file.
+ * An `asserts` signature rather than a plain `void`: without it TypeScript keeps
+ * `op` as the full union afterwards, and every access to `op.request` fails. The
+ * guard already proves the narrowing at runtime, so this just tells the compiler.
+ *
+ * `models.*` requests are handled before this is reached — routing them is
+ * useful to a proxy even while their responses are not translated. `files.*` is not
+ * handled anywhere yet, so it lands here.
  */
-function requireGeneration(op: DecodedRequest): void {
+function requireGeneration(
+  op: DecodedRequest,
+): asserts op is DecodedRequest & { operation: 'responses.create' } {
   if (op.operation !== 'responses.create') {
     throw new HelixError({
       category: 'server_error',
-      message: `Response translation for '${op.operation}' is not implemented yet; only 'responses.create' is supported.`,
+      message: `'${op.operation}' is not implemented yet in the openai dialect.`,
       provider: PROVIDER,
     });
   }
@@ -128,6 +134,9 @@ export const openaiDialect: Dialect = {
       };
     }
 
+    // Everything past the model routes must be a generation request.
+    requireGeneration(op);
+
     const { body, warnings } = isResponsesSurface(surface)
       ? encodeResponsesBody(op.request, op.stream, opts)
       : encodeChatBody(op.request, op.stream, opts);
@@ -145,24 +154,28 @@ export const openaiDialect: Dialect = {
     };
   },
 
-  decodeResponse(res: WireResponse, op: DecodedRequest): HelixResponse {
-    // An error response cannot become a HelixResponse, so it becomes a throw.
+  decodeResponse(res: WireResponse, op: DecodedRequest): DecodedResponse {
+    // An error response has no successful result to return, so it becomes a throw.
     if (res.status >= 400) throw decodeError(res);
     requireGeneration(op);
 
-    return isResponsesSurface(op.source.surface)
-      ? decodeResponsesResponse(res)
-      : decodeChatResponse(res);
+    return {
+      operation: 'responses.create',
+      response: isResponsesSurface(op.source.surface)
+        ? decodeResponsesResponse(res)
+        : decodeChatResponse(res),
+    };
   },
 
-  encodeResponse(res: HelixResponse, op: DecodedRequest): WireResponse {
+  encodeResponse(res: DecodedResponse, op: DecodedRequest): WireResponse {
     requireGeneration(op);
+    const { response } = expectOperation(res, 'responses.create', PROVIDER);
 
     // The surface the *client* used, not the one we called upstream — this is the
     // whole reason `source` travels with the request.
     return isResponsesSurface(op.source.surface)
-      ? encodeResponsesResponse(res)
-      : encodeChatResponse(res);
+      ? encodeResponsesResponse(response)
+      : encodeChatResponse(response);
   },
 
   // eslint-disable-next-line require-yield
@@ -189,16 +202,17 @@ export const openaiDialect: Dialect = {
 /**
  * ── Known gaps, deliberately loud rather than silent ──
  *
- * 1. **`models.*` responses.** `decodeRequest` and `encodeRequest` handle them
- *    (a router needs that), but `decodeResponse` returns `HelixResponse`, and a
- *    model list is not one. Modelling it properly needs a `DecodedResponse` union
- *    mirroring `DecodedRequest`, which is a `core/` change — deferred to the
- *    resources phase along with `model.ts` and `file.ts`.
+ * 1. **`models.*` responses.** `decodeRequest` and `encodeRequest` handle the routes
+ *    (a router needs that), but the response mapping is not written. The contract no
+ *    longer blocks it — `DecodedResponse` has the arms — so this is now just
+ *    per-dialect work against the captured fixtures.
  *
- * 2. **Streaming.** Throws rather than yielding nothing, so a caller finds out
+ * 2. **`files.*`** has no routes at all, so `decodeRequest` answers `not_found`.
+ *
+ * 3. **Streaming.** Throws rather than yielding nothing, so a caller finds out
  *    instead of receiving a silently empty stream.
  *
- * 3. **No explicit target surface.** `encodeRequest` infers it from the source.
+ * 4. **No explicit target surface.** `encodeRequest` infers it from the source.
  *    There is no way to say "translate this Gemini request to `/responses`
  *    specifically"; that would want a field on `EncodeOptions`.
  */

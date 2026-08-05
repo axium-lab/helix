@@ -2,6 +2,7 @@
  * Text generation — the call that matters.
  */
 
+import { expectOperation } from '../../core/index.js';
 import type {
   HelixEvent,
   HelixRequest,
@@ -27,7 +28,13 @@ export class Responses {
       });
       const wire = this.ctx.encode(op);
       const res = await this.ctx.send(wire);
-      return this.ctx.decode(res, op);
+      // The SDK knows what it asked for, unlike a proxy handling arbitrary
+      // requests, so it narrows instead of switching over every arm.
+      return expectOperation(
+        this.ctx.decode(res, op),
+        'responses.create',
+        this.ctx.dialect.name,
+      ).response;
     });
   }
 

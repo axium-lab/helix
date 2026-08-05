@@ -17,9 +17,9 @@ import type {
   Capabilities,
   DecodedOperation,
   DecodedRequest,
+  DecodedResponse,
   EncodeOptions,
   HelixEvent,
-  HelixResponse,
   HelixWarning,
   WireRequest,
   WireResponse,
@@ -148,7 +148,7 @@ export class Helix {
       send: (wire: WireRequest): Promise<WireResponse> =>
         this.transport.send(wire),
 
-      decode: (res: WireResponse, op: DecodedRequest): HelixResponse =>
+      decode: (res: WireResponse, op: DecodedRequest): DecodedResponse =>
         this.dialect.decodeResponse(res, op),
 
       stream: (wire: WireRequest, op: DecodedRequest): AsyncIterable<HelixEvent> =>

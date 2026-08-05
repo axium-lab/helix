@@ -1,9 +1,14 @@
 import { describe, it, expect } from 'vitest';
-import { HelixError, isHelixError, HelixObject } from '../../../src/core/index.js';
+import {
+  HelixError,
+  isHelixError,
+  HelixObject,
+  expectOperation,
+} from '../../../src/core/index.js';
 import type {
   DecodedRequest,
+  DecodedResponse,
   HelixEvent,
-  HelixResponse,
   WireRequest,
   WireResponse,
 } from '../../../src/core/index.js';
@@ -53,29 +58,33 @@ const stub: Dialect = {
     };
   },
 
-  decodeResponse(_res: WireResponse, op: DecodedRequest): HelixResponse {
+  decodeResponse(_res: WireResponse, op: DecodedRequest): DecodedResponse {
     return {
-      id: 'resp_stub',
-      object: HelixObject.Response,
-      created_at: null,
-      completed_at: null,
-      status: 'completed',
-      finish_reason: 'end_turn',
-      error: null,
-      model: op.operation === 'responses.create' ? op.request.model : '',
-      output: [],
-      output_text: '',
-      usage: { input_tokens: 0, output_tokens: 0, total_tokens: 0 },
-      metadata: { provider: 'openai', raw: null },
+      operation: 'responses.create',
+      response: {
+        id: 'resp_stub',
+        object: HelixObject.Response,
+        created_at: null,
+        completed_at: null,
+        status: 'completed',
+        finish_reason: 'end_turn',
+        error: null,
+        model: op.operation === 'responses.create' ? op.request.model : '',
+        output: [],
+        output_text: '',
+        usage: { input_tokens: 0, output_tokens: 0, total_tokens: 0 },
+        metadata: { provider: 'openai', raw: null },
+      },
     };
   },
 
   encodeResponse(res, op): WireResponse {
+    const { response } = expectOperation(res, 'responses.create');
     // The surface decides the shape — this is the whole reason `op` is a param.
     const body =
       op.source.surface === 'openai.chat'
-        ? { object: 'chat.completion', id: res.id }
-        : { object: 'response', id: res.id };
+        ? { object: 'chat.completion', id: response.id }
+        : { object: 'response', id: response.id };
     return { status: 200, body };
   },
 

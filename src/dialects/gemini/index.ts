@@ -7,13 +7,13 @@
  * and the IR, in both directions.
  */
 
-import { HelixError } from '../../core/index.js';
+import { HelixError, expectOperation } from '../../core/index.js';
 import type {
   DecodedRequest,
+  DecodedResponse,
   EncodeOptions,
   EncodedRequest,
   HelixEvent,
-  HelixResponse,
   WireRequest,
   WireResponse,
 } from '../../core/index.js';
@@ -28,11 +28,17 @@ import {
 import { decodeError, encodeError } from './error.js';
 import { PROVIDER } from './shared.js';
 
-function requireGeneration(op: DecodedRequest): void {
+/**
+ * `asserts` rather than `void`, so the compiler narrows `op` afterwards — see the
+ * same guard in the OpenAI dialect.
+ */
+function requireGeneration(
+  op: DecodedRequest,
+): asserts op is DecodedRequest & { operation: 'responses.create' } {
   if (op.operation !== 'responses.create') {
     throw new HelixError({
       category: 'server_error',
-      message: `Response translation for '${op.operation}' is not implemented yet; only 'responses.create' is supported.`,
+      message: `'${op.operation}' is not implemented yet in the gemini dialect.`,
       provider: PROVIDER,
     });
   }
@@ -89,6 +95,9 @@ export const geminiDialect: Dialect = {
       };
     }
 
+    // Everything past the model routes must be a generation request.
+    requireGeneration(op);
+
     const { body, warnings } = encodeGenerateBody(op.request, opts);
     // The model leaves the body and becomes part of the path.
     const route = routeFor({
@@ -108,19 +117,23 @@ export const geminiDialect: Dialect = {
     };
   },
 
-  decodeResponse(res: WireResponse, op: DecodedRequest): HelixResponse {
+  decodeResponse(res: WireResponse, op: DecodedRequest): DecodedResponse {
     if (res.status >= 400) throw decodeError(res);
     requireGeneration(op);
 
     // Passed through because a Gemini response may omit `modelVersion`, and the
     // body carries no other trace of which model answered.
     const model = op.operation === 'responses.create' ? op.request.model : '';
-    return decodeGenerateResponse(res, model);
+    return {
+      operation: 'responses.create',
+      response: decodeGenerateResponse(res, model),
+    };
   },
 
-  encodeResponse(res: HelixResponse, op: DecodedRequest): WireResponse {
+  encodeResponse(res: DecodedResponse, op: DecodedRequest): WireResponse {
     requireGeneration(op);
-    return encodeGenerateResponse(res);
+    const { response } = expectOperation(res, 'responses.create', PROVIDER);
+    return encodeGenerateResponse(response);
   },
 
   // eslint-disable-next-line require-yield
@@ -147,9 +160,11 @@ export const geminiDialect: Dialect = {
 /**
  * ── Known gaps, same as the OpenAI dialect ──
  *
- * 1. **`models.*` responses** need a `DecodedResponse` union in `core/`; deferred
- *    to the resources phase.
- * 2. **Streaming** throws rather than yielding nothing. Note that Gemini's
+ * 1. **`models.*` responses** are routed but not mapped. The contract allows it now;
+ *    what is missing is turning `{ name, displayName, inputTokenLimit }` into
+ *    `ModelInfo`.
+ * 2. **`files.*`** has no routes yet.
+ * 3. **Streaming** throws rather than yielding nothing. Note that Gemini's
  *    streaming has a wrinkle of its own already handled in `routes.ts`: without
  *    `?alt=sse` the endpoint returns one JSON array instead of a stream.
  */

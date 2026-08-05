@@ -45,9 +45,11 @@ export type {
   HelixResponseFormat,
 } from './request.js';
 
+export { expectOperation } from './operation.js';
 export type {
   DecodedRequest,
   DecodedOperation,
+  DecodedResponse,
   HelixOperationName,
 } from './operation.js';
 

@@ -7,6 +7,7 @@ import {
 } from '../../src/transports/index.js';
 import type { SseFrame } from '../../src/transports/index.js';
 import { MOCK, SKIP_MOCK, NETWORK_TIMEOUT_MS } from '../helpers/mock-server.js';
+import { generation } from '../helpers/ir.js';
 
 /**
  * SSE framing against a real server.
@@ -221,22 +222,22 @@ describe.skipIf(SKIP_MOCK)('SSE streaming against llm-mock', () => {
         const { decoded, wire } = streamGemini(LONG);
         const frames = await collectFrames(geminiTransport.sendStream(wire));
 
-        const first = geminiDialect.decodeResponse(
+        const first = generation(geminiDialect.decodeResponse(
           { status: 200, body: JSON.parse(frames[0]?.data ?? '{}') },
           decoded,
-        );
+        ));
         expect(first.output_text.length).toBeGreaterThan(0);
         expect(first.output_text).not.toContain(LONG);
         // No finishReason in an early frame, so the IR reports none.
         expect(first.finish_reason).toBeNull();
 
-        const last = geminiDialect.decodeResponse(
+        const last = generation(geminiDialect.decodeResponse(
           {
             status: 200,
             body: JSON.parse(frames[frames.length - 1]?.data ?? '{}'),
           },
           decoded,
-        );
+        ));
         expect(last.finish_reason).toBe('end_turn');
         expect(last.usage.total_tokens).toBeGreaterThan(0);
       },
