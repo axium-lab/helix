@@ -14,13 +14,19 @@ import type {
   OpenAITransportConfig,
   OpenAICompatibleTransportConfig,
 } from './openai.js';
+import { GeminiTransport } from './gemini.js';
+import type { GeminiTransportConfig } from './gemini.js';
 
 export type { Transport } from './transport.js';
 export { HttpTransport } from './base.js';
 export type { HttpTransportConfig } from './base.js';
 
-export { OpenAITransport, OpenAICompatibleTransport };
-export type { OpenAITransportConfig, OpenAICompatibleTransportConfig };
+export { OpenAITransport, OpenAICompatibleTransport, GeminiTransport };
+export type {
+  OpenAITransportConfig,
+  OpenAICompatibleTransportConfig,
+  GeminiTransportConfig,
+};
 
 export { parseSse } from './sse.js';
 export type { SseFrame } from './sse.js';
@@ -34,4 +40,5 @@ export const transports = {
   openai: (config: OpenAITransportConfig) => new OpenAITransport(config),
   openaiCompatible: (config: OpenAICompatibleTransportConfig) =>
     new OpenAICompatibleTransport(config),
+  gemini: (config: GeminiTransportConfig) => new GeminiTransport(config),
 } as const;
