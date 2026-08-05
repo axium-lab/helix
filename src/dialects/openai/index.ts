@@ -36,6 +36,12 @@ import {
   encodeResponsesResponse,
 } from './response.responses.js';
 import { decodeError, encodeError } from './error.js';
+import {
+  decodeModelList,
+  decodeModelGet,
+  encodeModelList,
+  encodeModelGet,
+} from './models.js';
 import { PROVIDER } from './shared.js';
 
 type OpenAISurface = 'openai.chat' | 'openai.responses';
@@ -157,25 +163,38 @@ export const openaiDialect: Dialect = {
   decodeResponse(res: WireResponse, op: DecodedRequest): DecodedResponse {
     // An error response has no successful result to return, so it becomes a throw.
     if (res.status >= 400) throw decodeError(res);
-    requireGeneration(op);
 
-    return {
-      operation: 'responses.create',
-      response: isResponsesSurface(op.source.surface)
-        ? decodeResponsesResponse(res)
-        : decodeChatResponse(res),
-    };
+    switch (op.operation) {
+      case 'models.list':
+        return { operation: 'models.list', models: decodeModelList(res) };
+      case 'models.get':
+        return { operation: 'models.get', model: decodeModelGet(res) };
+      default:
+        requireGeneration(op);
+        return {
+          operation: 'responses.create',
+          response: isResponsesSurface(op.source.surface)
+            ? decodeResponsesResponse(res)
+            : decodeChatResponse(res),
+        };
+    }
   },
 
   encodeResponse(res: DecodedResponse, op: DecodedRequest): WireResponse {
-    requireGeneration(op);
-    const { response } = expectOperation(res, 'responses.create', PROVIDER);
-
-    // The surface the *client* used, not the one we called upstream — this is the
-    // whole reason `source` travels with the request.
-    return isResponsesSurface(op.source.surface)
-      ? encodeResponsesResponse(response)
-      : encodeChatResponse(response);
+    switch (res.operation) {
+      case 'models.list':
+        return encodeModelList(res.models);
+      case 'models.get':
+        return encodeModelGet(res.model);
+      default: {
+        const { response } = expectOperation(res, 'responses.create', PROVIDER);
+        // The surface the *client* used, not the one we called upstream — this is
+        // the whole reason `source` travels with the request.
+        return isResponsesSurface(op.source.surface)
+          ? encodeResponsesResponse(response)
+          : encodeChatResponse(response);
+      }
+    }
   },
 
   // eslint-disable-next-line require-yield

@@ -194,22 +194,37 @@ describe('openai dialect — the full proxy loop', () => {
 });
 
 describe('openai dialect — declared gaps fail loudly', () => {
-  it('refuses to translate a models response', () => {
-    // Not silently wrong: decodeResponse returns HelixResponse and a model list
-    // is not one. Needs a DecodedResponse union, deferred to the resources phase.
+  it('translates a models response into the matching arm', () => {
     const op = openaiDialect.decodeRequest({
       method: 'GET',
       path: '/v1/models',
     });
+    const decoded = openaiDialect.decodeResponse(
+      { status: 200, body: loadFixture('openai', 'models-list.response.json') },
+      op,
+    );
+
+    // The arm always matches the operation asked for, which is what lets a caller
+    // narrow with `expectOperation` instead of inspecting the payload.
+    expect(decoded.operation).toBe('models.list');
+    if (decoded.operation !== 'models.list') return;
+
+    expect(decoded.models.length).toBeGreaterThan(0);
+    expect(decoded.models[0]).toMatchObject({
+      object: 'model',
+      owned_by: 'openai',
+    });
+    expect(decoded.models.map((m) => m.id)).toContain('gpt-4o-mini');
+  });
+
+  it('refuses a files operation, which has no routes yet', () => {
+    // Still loud rather than silently wrong — the remaining gap.
     try {
-      openaiDialect.decodeResponse(
-        { status: 200, body: loadFixture('openai', 'models-list.response.json') },
-        op,
-      );
+      openaiDialect.decodeRequest({ method: 'POST', path: '/v1/files' });
       expect.unreachable('should have thrown');
     } catch (err) {
       expect(isHelixError(err)).toBe(true);
-      if (isHelixError(err)) expect(err.message).toContain('not implemented');
+      if (isHelixError(err)) expect(err.category).toBe('not_found');
     }
   });
 
