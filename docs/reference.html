@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Type reference — Helix</title>
+<meta name="description" content="The IR: request, response, events, files, models and errors, plus every exported type and subpath." />
+<meta name="theme-color" content="#0b0e14" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%235b7cfa'/><text x='16' y='23' font-family='monospace' font-size='15' font-weight='700' fill='%23ffffff' text-anchor='middle'>Hx</text></svg>" />
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<div class="wrap">
+  <nav>
+    <div class="brand"><a href="index.html">axium<span>/</span>helix</a></div>
+    <div class="nav-links">
+      <a href="index.html">Get started</a>
+      <a href="sdk.html">SDK</a>
+      <a href="transports.html">Transports</a>
+      <a href="dialects.html">Dialects</a>
+      <a class="active" href="reference.html">Reference</a>
+      <a class="gh" href="https://github.com/axium-lab/helix">GitHub ↗</a>
+    </div>
+  </nav>
+</div>
+
+<header>
+  <div class="wrap">
+    <span class="eyebrow">Reference</span>
+    <h1>Type reference</h1>
+    <p class="sub">
+      The IR is the vocabulary Helix thinks in — the neutral language every provider translates into. It does
+      nothing and has no methods: these are data shapes, and they are a <strong>superset of the wire</strong>,
+      not an ergonomic simplification.
+    </p>
+  </div>
+</header>
+
+<div class="wrap">
+<div class="layout">
+  <aside class="toc">
+    <p class="toc-title">On this page</p>
+    <p class="toc-group">The IR</p>
+    <ul>
+      <li><a href="#request">HelixRequest</a></li>
+      <li><a href="#content">Content parts</a></li>
+      <li><a href="#response">HelixResponse</a></li>
+      <li><a href="#events">HelixEvent</a></li>
+    </ul>
+    <p class="toc-group">Resources</p>
+    <ul>
+      <li><a href="#files">FileObject</a></li>
+      <li><a href="#models">ModelInfo</a></li>
+    </ul>
+    <p class="toc-group">Other</p>
+    <ul>
+      <li><a href="#error">HelixError</a></li>
+      <li><a href="#exports">All exports</a></li>
+      <li><a href="#dev">Developing Helix</a></li>
+    </ul>
+  </aside>
+
+  <main>
+    <section id="request">
+      <h2><code>HelixRequest</code></h2>
+      <p class="section-sub">Every parameter a client might send has to survive the trip through the pivot, or translation silently drops it — which is exactly how v0.1 failed, with a 6-field request type.</p>
+<pre><code><span class="tok-key">interface</span> <span class="tok-type">HelixRequest</span> {
+  model: <span class="tok-type">string</span>;
+  input: <span class="tok-type">InputMessage</span>[];
+  instructions?: <span class="tok-type">string</span>;
+  tools?: <span class="tok-type">HelixTool</span>[];
+  tool_choice?: <span class="tok-type">HelixToolChoice</span>;
+  parallel_tool_calls?: <span class="tok-type">boolean</span>;
+  temperature?: <span class="tok-type">number</span>;
+  top_p?: <span class="tok-type">number</span>;
+  top_k?: <span class="tok-type">number</span>;
+  max_output_tokens?: <span class="tok-type">number</span>;
+  stop?: <span class="tok-type">string</span>[];
+  seed?: <span class="tok-type">number</span>;
+  n?: <span class="tok-type">number</span>;
+  presence_penalty?: <span class="tok-type">number</span>;
+  frequency_penalty?: <span class="tok-type">number</span>;
+  text?: { format?: <span class="tok-type">HelixResponseFormat</span> };
+  reasoning?: { effort?: <span class="tok-str">'low'</span> | <span class="tok-str">'medium'</span> | <span class="tok-str">'high'</span>; max_tokens?: <span class="tok-type">number</span> };
+  user?: <span class="tok-type">string</span>;
+  <span class="tok-com">/** Whatever the source dialect did not recognise, kept verbatim. */</span>
+  passthrough?: <span class="tok-type">Record</span>&lt;<span class="tok-type">string</span>, <span class="tok-type">unknown</span>&gt;;
+}</code></pre>
+      <table>
+        <thead><tr><th>Type</th><th>Values</th></tr></thead>
+        <tbody>
+          <tr><td><code>HelixRole</code></td><td><code>'user'</code> · <code>'assistant'</code> · <code>'system'</code> · <code>'developer'</code> — <strong>no <code>tool</code> role</strong>: a tool result is a content part here</td></tr>
+          <tr><td><code>HelixTool</code></td><td><code>{ type: 'function'; name; description?; parameters?; strict? }</code></td></tr>
+          <tr><td><code>HelixToolChoice</code></td><td><code>'auto'</code> · <code>'none'</code> · <code>'required'</code> · <code>{ name }</code></td></tr>
+        </tbody>
+      </table>
+      <div class="callout">
+        <code>passthrough</code> is what keeps translation honest for parameters no dialect models. It exists on the
+        request only — <strong><code>HelixResponse</code> has no <code>passthrough</code></strong>, so provider
+        extras on a response survive solely inside <code>metadata.raw</code>.
+      </div>
+    </section>
+
+    <section id="content">
+      <h2>Content parts</h2>
+      <p class="section-sub">Shared between input and output, so replaying a turn is a move rather than a conversion.</p>
+<pre><code><span class="tok-key">type</span> <span class="tok-type">InputContentPart</span>  = <span class="tok-type">InputText</span> | <span class="tok-type">InputFile</span> | <span class="tok-type">InputToolCall</span> | <span class="tok-type">InputToolResult</span>;
+<span class="tok-key">type</span> <span class="tok-type">OutputContentPart</span> = <span class="tok-type">OutputText</span> | <span class="tok-type">OutputRefusal</span> | <span class="tok-type">OutputToolCall</span> | <span class="tok-type">OutputReasoning</span>;</code></pre>
+      <table>
+        <thead><tr><th>Part</th><th>Shape</th></tr></thead>
+        <tbody>
+          <tr><td><code>InputText</code></td><td><code>{ type: 'input_text'; text }</code></td></tr>
+          <tr><td><code>InputFile</code></td><td><code>{ type: 'input_file'; file_id?; file_data?; mime_type?; filename? }</code></td></tr>
+          <tr><td><code>InputToolCall</code></td><td><code>{ type: 'tool_call'; id; name; arguments; raw_arguments? }</code></td></tr>
+          <tr><td><code>InputToolResult</code></td><td><code>{ type: 'tool_result'; tool_call_id; name?; content; is_error? }</code></td></tr>
+          <tr><td><code>OutputText</code></td><td><code>{ type: 'output_text'; text }</code></td></tr>
+          <tr><td><code>OutputRefusal</code></td><td><code>{ type: 'refusal'; refusal }</code></td></tr>
+          <tr><td><code>OutputToolCall</code></td><td><code>{ type: 'tool_call'; id; name; arguments; raw_arguments? }</code> — field-for-field identical to the input form</td></tr>
+          <tr><td><code>OutputReasoning</code></td><td><code>{ type: 'reasoning'; text?; signature? }</code></td></tr>
+        </tbody>
+      </table>
+      <div class="callout">
+        <code>file_id</code> is the portable path and works everywhere. <code>file_data</code> is inline bytes, which
+        <strong>Gemini rejects outright</strong> — a case for <code>EncodeOptions</code>, not for silently dropping
+        the part.
+      </div>
+      <div class="callout">
+        <code>OutputReasoning.text</code> is optional because <strong>some providers bill for reasoning without
+        revealing it</strong>. <code>signature</code> is an opaque token some require to be echoed back on the next turn.
+      </div>
+    </section>
+
+    <section id="response">
+      <h2><code>HelixResponse</code></h2>
+<pre><code><span class="tok-key">interface</span> <span class="tok-type">HelixResponse</span> {
+  id: <span class="tok-type">string</span>;
+  object: <span class="tok-str">'response'</span>;
+  created_at: <span class="tok-type">number</span> | <span class="tok-key">null</span>;             <span class="tok-com">// null: Gemini sends no timestamp</span>
+  completed_at: <span class="tok-type">number</span> | <span class="tok-key">null</span>;
+  status: <span class="tok-str">'completed'</span> | <span class="tok-str">'incomplete'</span> | <span class="tok-str">'in_progress'</span> | <span class="tok-str">'failed'</span>;
+  finish_reason: <span class="tok-type">HelixFinishReason</span> | <span class="tok-key">null</span>;
+  error: <span class="tok-type">unknown</span> | <span class="tok-key">null</span>;
+  model: <span class="tok-type">string</span>;
+  output: <span class="tok-type">OutputItem</span>[];                  <span class="tok-com">// can be empty: a Gemini safety block has no content</span>
+  output_text: <span class="tok-type">string</span>;
+  usage: <span class="tok-type">HelixUsage</span>;
+  metadata: { provider: <span class="tok-type">string</span>; raw: <span class="tok-type">unknown</span> };
+}</code></pre>
+      <table>
+        <thead><tr><th>Type</th><th>Values</th></tr></thead>
+        <tbody>
+          <tr><td><code>HelixFinishReason</code></td><td><code>'end_turn'</code> · <code>'max_tokens'</code> · <code>'stop_sequence'</code> · <code>'tool_use'</code> · <code>'content_filter'</code> · <code>'refusal'</code> · <code>'error'</code></td></tr>
+          <tr><td><code>HelixResponseStatus</code></td><td><code>'completed'</code> · <code>'incomplete'</code> · <code>'in_progress'</code> · <code>'failed'</code> — <code>queued</code> collapses into <code>in_progress</code>, <code>cancelled</code> into <code>failed</code></td></tr>
+          <tr><td><code>HelixUsage</code></td><td><code>{ input_tokens; output_tokens; total_tokens }</code> — all required, defaulting to <code>0</code></td></tr>
+          <tr><td><code>OutputItem</code></td><td><code>OutputMessage</code>. A union of one, kept as a union so adding kinds later is not a shape change.</td></tr>
+        </tbody>
+      </table>
+      <div class="callout">
+        <strong><code>finish_reason</code> is derived, never trusted.</strong> <code>refusal</code> is the model
+        declining; <code>content_filter</code> is the platform blocking. Gemini's <code>SAFETY</code> maps to
+        <code>content_filter</code> — it is the system's judgement, not the model's.
+      </div>
+      <div class="callout">
+        All three token counts are required and default to <code>0</code>, because <strong>providers omit fields
+        rather than send zeros</strong> — Gemini's refusal fixture has no <code>candidatesTokenCount</code> at all,
+        since nothing was generated. Making them optional would push that <code>?? 0</code> onto every consumer.
+      </div>
+    </section>
+
+    <section id="events">
+      <h2><code>HelixEvent</code></h2>
+      <p class="section-sub">One small piece of a response when it arrives streaming.</p>
+<pre><code><span class="tok-key">type</span> <span class="tok-type">HelixEvent</span> =
+  | { type: <span class="tok-str">'response.start'</span>; id; model; created_at: <span class="tok-type">number</span> | <span class="tok-key">null</span> }
+  | { type: <span class="tok-str">'content.start'</span>; output_index; content_index; part: <span class="tok-type">OutputContentPart</span> }
+  | { type: <span class="tok-str">'content.delta'</span>; output_index; content_index; delta: <span class="tok-type">HelixDelta</span> }
+  | { type: <span class="tok-str">'content.stop'</span>; output_index; content_index }
+  | { type: <span class="tok-str">'response.delta'</span>; finish_reason?; usage? }
+  | { type: <span class="tok-str">'response.done'</span>; response: <span class="tok-type">HelixResponse</span> }
+  | { type: <span class="tok-str">'error'</span>; error: <span class="tok-type">HelixError</span> };
+
+<span class="tok-key">type</span> <span class="tok-type">HelixDelta</span> =
+  | { type: <span class="tok-str">'text'</span>; text: <span class="tok-type">string</span> }
+  | { type: <span class="tok-str">'reasoning'</span>; text: <span class="tok-type">string</span> }
+  | { type: <span class="tok-str">'tool_arguments'</span>; partial: <span class="tok-type">string</span> };</code></pre>
+      <p>Accumulating them back into a response:</p>
+<pre><code><span class="tok-key">class</span> <span class="tok-type">ResponseAccumulator</span> {
+  <span class="tok-fn">constructor</span>(provider: <span class="tok-type">string</span>, raw?: <span class="tok-type">unknown</span>);
+  <span class="tok-fn">push</span>(event: <span class="tok-type">HelixEvent</span>): <span class="tok-type">void</span>;
+  <span class="tok-com">/** Callable mid-stream, for progressive rendering. Does not consume buffers. */</span>
+  <span class="tok-fn">build</span>(): <span class="tok-type">HelixResponse</span>;
+  <span class="tok-key">get</span> done(): <span class="tok-type">boolean</span>;
+}
+
+<span class="tok-fn">eventsToResponse</span>(events: <span class="tok-type">AsyncIterable</span>&lt;<span class="tok-type">HelixEvent</span>&gt;, provider: <span class="tok-type">string</span>): <span class="tok-type">Promise</span>&lt;<span class="tok-type">HelixResponse</span>&gt;;</code></pre>
+      <div class="callout">
+        The accumulator is shared rather than per-dialect for a concrete reason: if each dialect grew its own, they
+        would be <strong>subtly different, and the same stream would produce one answer through OpenAI and another
+        through Gemini</strong>. The terminal <code>response.done</code> event carries the assembled response, so
+        someone has to assemble it.
+      </div>
+    </section>
+
+    <section id="files">
+      <h2><code>FileObject</code></h2>
+<pre><code><span class="tok-key">interface</span> <span class="tok-type">FileObject</span> {
+  <span class="tok-com">/** Opaque. `file-…` on OpenAI, `files/…` on Gemini, `gs://…` on Vertex. */</span>
+  id: <span class="tok-type">string</span>;
+  object: <span class="tok-str">'file'</span>;
+  bytes: <span class="tok-type">number</span>;
+  filename: <span class="tok-type">string</span>;
+  created_at: <span class="tok-type">number</span> | <span class="tok-key">null</span>;
+  status: <span class="tok-str">'processing'</span> | <span class="tok-str">'ready'</span> | <span class="tok-str">'failed'</span>;
+  status_details?: <span class="tok-type">string</span>;
+  purpose?: <span class="tok-type">HelixFilePurpose</span>;
+  expires_at?: <span class="tok-type">number</span>;
+  <span class="tok-com">/** Reported by Gemini, not by OpenAI — which returns only a filename. */</span>
+  mime_type?: <span class="tok-type">string</span>;
+  metadata?: { provider: <span class="tok-type">string</span>; raw: <span class="tok-type">unknown</span> };
+}</code></pre>
+      <p><code>HelixFilePurpose</code>: <code>'assistants'</code> · <code>'batch'</code> · <code>'fine-tune'</code> · <code>'vision'</code> · <code>'user_data'</code> · <code>'evals'</code> — mirroring OpenAI's set, since it is the only provider that acts on the value.</p>
+      <table>
+        <thead><tr><th>Provider</th><th>Files API</th><th>Retention</th></tr></thead>
+        <tbody>
+          <tr><td>OpenAI / Azure</td><td><span class="badge ok">✅ real</span></td><td><code>purpose</code> and <code>expires_after</code> honoured</td></tr>
+          <tr><td>Gemini</td><td><span class="badge ok">✅ real</span></td><td><strong>fixed 48 h</strong>; <code>purpose</code> and <code>expires_after</code> accepted and ignored</td></tr>
+          <tr><td>Vertex AI</td><td><span class="badge no">❌ none</span></td><td>backed by Google Cloud Storage; a bucket must be configured</td></tr>
+        </tbody>
+      </table>
+      <div class="callout warn">
+        <code>mime_type</code> is optional because <strong>half the providers do not know it, and inferring it from
+        the extension would be a guess presented as fact</strong>.
+      </div>
+    </section>
+
+    <section id="models">
+      <h2><code>ModelInfo</code></h2>
+<pre><code><span class="tok-key">interface</span> <span class="tok-type">ModelInfo</span> {
+  <span class="tok-com">/** Bare id, comparable across providers: `gpt-4o-mini`, `gemini-3.6-flash`. */</span>
+  id: <span class="tok-type">string</span>;
+  object: <span class="tok-str">'model'</span>;
+  <span class="tok-com">/** `null` when the provider sends no creation date — Gemini does not. */</span>
+  created_at: <span class="tok-type">number</span> | <span class="tok-key">null</span>;
+  owned_by?: <span class="tok-type">string</span>;
+  display_name?: <span class="tok-type">string</span>;
+  description?: <span class="tok-type">string</span>;
+  context_window?: <span class="tok-type">number</span>;
+  max_output_tokens?: <span class="tok-type">number</span>;
+  <span class="tok-com">/** Untouched provider entry, for anything not normalised above. */</span>
+  metadata?: { provider: <span class="tok-type">string</span>; raw: <span class="tok-type">unknown</span> };
+}</code></pre>
+    </section>
+
+    <section id="error">
+      <h2><code>HelixError</code></h2>
+      <p class="section-sub">The only part of core with behaviour.</p>
+<pre><code><span class="tok-key">class</span> <span class="tok-type">HelixError</span> <span class="tok-key">extends</span> <span class="tok-type">Error</span> {
+  category: <span class="tok-type">HelixErrorCategory</span>;
+  provider: <span class="tok-type">string</span>;
+  httpStatus: <span class="tok-type">number</span>;                    <span class="tok-com">// always a number</span>
+  requestId?: <span class="tok-type">string</span>;
+  meta?: <span class="tok-type">Record</span>&lt;<span class="tok-type">string</span>, <span class="tok-type">unknown</span>&gt;;        <span class="tok-com">// raw provider body</span>
+  <span class="tok-com">/** Whether retrying could plausibly succeed. */</span>
+  <span class="tok-key">get</span> retryable(): <span class="tok-type">boolean</span>;
+}
+
+<span class="tok-fn">isHelixError</span>(err: <span class="tok-type">unknown</span>): err <span class="tok-key">is</span> <span class="tok-type">HelixError</span>;
+<span class="tok-fn">defaultStatusFor</span>(category: <span class="tok-type">HelixErrorCategory</span>): <span class="tok-type">number</span>;
+
+<span class="tok-key">const</span> HelixObject: { Response: <span class="tok-str">'response'</span>; Model: <span class="tok-str">'model'</span>; File: <span class="tok-str">'file'</span> };</code></pre>
+      <p>The eleven categories and their statuses are tabulated in <a href="sdk.html#errors">Error handling</a>.</p>
+    </section>
+
+    <section id="exports">
+      <h2>All exports</h2>
+      <p class="section-sub"><code>Dialect</code> and <code>Transport</code> are public on purpose: a dialect or an endpoint can be added from outside without modifying the package.</p>
+<pre><code><span class="tok-com">// entry and configuration</span>
+Helix, HelixConfig, Capabilities, Dialect, DialectName, Transport
+
+<span class="tok-com">// wire</span>
+WireRequest, WireResponse, HttpMethod, MultipartBody, MultipartPart
+DecodedRequest, DecodedOperation, DecodedResponse, HelixOperationName
+EncodedRequest, EncodeOptions, HelixWarning, HelixWarningCode
+RequestSource, WireSurface
+
+<span class="tok-com">// request IR</span>
+HelixRequest, InputMessage, InputContentPart, InputText, InputFile
+InputToolCall, InputToolResult, HelixTool, HelixToolChoice
+HelixResponseFormat, HelixRole
+
+<span class="tok-com">// response IR</span>
+HelixResponse, HelixResponseMetadata, OutputItem, OutputMessage
+OutputContentPart, OutputText, OutputRefusal, OutputToolCall, OutputReasoning
+HelixUsage, HelixResponseStatus, HelixFinishReason
+
+<span class="tok-com">// streaming</span>
+HelixEvent, HelixEventType, HelixDelta, ResponseStartEvent, ContentStartEvent
+ContentDeltaEvent, ContentStopEvent, ResponseDeltaEvent, ResponseDoneEvent, ErrorEvent
+
+<span class="tok-com">// resources</span>
+FileObject, FilesCreateParams, HelixFilePurpose, HelixFileStatus, ModelInfo
+
+<span class="tok-com">// errors</span>
+HelixError, HelixErrorCategory, HelixErrorInit</code></pre>
+
+      <h3>Subpath exports</h3>
+<pre><code><span class="tok-key">import</span> { … } <span class="tok-key">from</span> <span class="tok-str">'@axium-lab/helix'</span>;              <span class="tok-com">// everything</span>
+<span class="tok-key">import</span> { dialects } <span class="tok-key">from</span> <span class="tok-str">'@axium-lab/helix/dialects'</span>;
+<span class="tok-key">import</span> { … } <span class="tok-key">from</span> <span class="tok-str">'@axium-lab/helix/transports'</span>;
+<span class="tok-key">import type</span> { … } <span class="tok-key">from</span> <span class="tok-str">'@axium-lab/helix/core'</span>;</code></pre>
+      <p>Runtime helpers also exported: <code>isHelixError</code>, <code>defaultStatusFor</code>, <code>expectOperation</code>, <code>eventsToResponse</code>, <code>ResponseAccumulator</code>, <code>FULL_CAPABILITIES</code>, <code>HelixObject</code>, <code>parseSse</code>, <code>formatSse</code>, <code>resolveUrl</code>, <code>DEFAULT_TIMEOUT_MS</code>, <code>transports</code>, <code>HttpTransport</code>.</p>
+    </section>
+
+    <section id="dev">
+      <h2>Developing Helix</h2>
+      <p class="section-sub">Three test tiers, split by what they can prove.</p>
+<pre><code>npm install
+npm run typecheck
+npm test              <span class="tok-com"># everything</span>
+npm run build         <span class="tok-com"># tsup + the dist guard</span></code></pre>
+      <table>
+        <thead><tr><th>Tier</th><th>Against</th><th>Network</th><th>What it validates</th></tr></thead>
+        <tbody>
+          <tr><td><code>test:unit</code></td><td>fixtures on disk</td><td><span class="badge no">no</span></td><td>dialects, the IR, pure logic</td></tr>
+          <tr><td><code>test:mock</code></td><td><a href="https://llm-mock.dev/api.html">llm-mock</a></td><td><span class="badge ok">yes</span></td><td>transports, assembly, real wire shapes</td></tr>
+          <tr><td><code>test:integration</code></td><td>real providers</td><td><span class="badge ok">yes</span></td><td>self-skips without credentials</td></tr>
+        </tbody>
+      </table>
+      <div class="callout">
+        <strong>The unit tier is guarded: a unit test that reaches the network fails.</strong> Three did so by
+        accident during development, and each passed for the wrong reason — an auth failure throws just as
+        convincingly as a missing implementation.
+      </div>
+      <p><code>llm-mock</code> needs no credentials and costs nothing; it is configured in <code>.env.test</code>, committed on purpose. Real provider keys go in <code>.env.test.local</code>, which is git-ignored.</p>
+
+      <h3>Why <code>old_code/</code> is kept</h3>
+      <p>v0.1 is frozen there with 8 ADRs, as a map of provider quirks paid for against real APIs. Several were carried into this rewrite and re-confirmed against a live server — the hardcoded Azure deployments api-version, Gemini's fixed 48 h retention, Vertex having no Files API, and the eleven error categories with their <code>httpStatus</code> fallbacks.</p>
+<pre><code>git show main:src/internal/providers/azure/azure.models.ts</code></pre>
+    </section>
+  </main>
+</div>
+</div>
+
+<footer>
+  <div class="wrap">
+    <div>Built by <a class="footer-brand" href="https://axium-lab.com">Axium</a> — the Zero Trust AI gateway.</div>
+    <div class="footer-links">
+      <a href="index.html">Get started</a>
+      <a href="sdk.html">SDK</a>
+      <a href="transports.html">Transports</a>
+      <a href="dialects.html">Dialects</a>
+      <a href="reference.html">Reference</a>
+      <a href="https://github.com/axium-lab/helix">GitHub</a>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

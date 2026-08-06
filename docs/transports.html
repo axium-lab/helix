@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Transports — Helix</title>
+<meta name="description" content="The couriers: OpenAI, Azure, Gemini and any OpenAI-compatible endpoint. Configuration, URL resolution, capabilities and writing your own." />
+<meta name="theme-color" content="#0b0e14" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%235b7cfa'/><text x='16' y='23' font-family='monospace' font-size='15' font-weight='700' fill='%23ffffff' text-anchor='middle'>Hx</text></svg>" />
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<div class="wrap">
+  <nav>
+    <div class="brand"><a href="index.html">axium<span>/</span>helix</a></div>
+    <div class="nav-links">
+      <a href="index.html">Get started</a>
+      <a href="sdk.html">SDK</a>
+      <a class="active" href="transports.html">Transports</a>
+      <a href="dialects.html">Dialects</a>
+      <a href="reference.html">Reference</a>
+      <a class="gh" href="https://github.com/axium-lab/helix">GitHub ↗</a>
+    </div>
+  </nav>
+</div>
+
+<header>
+  <div class="wrap">
+    <span class="eyebrow">Guide</span>
+    <h1>Transports</h1>
+    <p class="sub">
+      A transport knows <strong>where</strong> a provider lives and <strong>how</strong> to identify itself to it.
+      It carries the envelope; it does not read the letter. One per endpoint, not one per provider — which is
+      what makes Azure stop being a provider and start being an address.
+    </p>
+  </div>
+</header>
+
+<div class="wrap">
+<div class="layout">
+  <aside class="toc">
+    <p class="toc-title">On this page</p>
+    <p class="toc-group">Reference</p>
+    <ul>
+      <li><a href="#available">What ships</a></li>
+      <li><a href="#shared">Shared options</a></li>
+      <li><a href="#openai">OpenAI</a></li>
+      <li><a href="#azure">Azure</a></li>
+      <li><a href="#gemini">Gemini</a></li>
+      <li><a href="#compatible">OpenAI-compatible</a></li>
+    </ul>
+    <p class="toc-group">Behaviour</p>
+    <ul>
+      <li><a href="#urls">URL resolution</a></li>
+      <li><a href="#errors">Errors and status codes</a></li>
+      <li><a href="#exceptions">The two exceptions</a></li>
+    </ul>
+    <p class="toc-group">Advanced</p>
+    <ul>
+      <li><a href="#custom">Writing your own</a></li>
+    </ul>
+  </aside>
+
+  <main>
+    <section id="available">
+      <h2>What ships</h2>
+      <p class="section-sub">Four today. Each states which dialect it speaks — the single field that pairs a courier with a translator.</p>
+      <div class="table-scroll">
+      <table>
+        <thead><tr><th>Class</th><th>Dialect</th><th>Default base URL</th></tr></thead>
+        <tbody>
+          <tr><td><code>OpenAITransport</code></td><td><code>openai</code></td><td><code>https://api.openai.com</code></td></tr>
+          <tr><td><code>AzureTransport</code></td><td><code>openai</code></td><td><span class="dash">— required</span></td></tr>
+          <tr><td><code>GeminiTransport</code></td><td><code>gemini</code></td><td><code>https://generativelanguage.googleapis.com</code></td></tr>
+          <tr><td><code>OpenAICompatibleTransport</code></td><td><code>openai</code></td><td><span class="dash">— required</span></td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p>Factory sugar exists for when the shorter form reads better at the call site. Exactly equivalent — <code>transports.openai(c)</code> <em>is</em> <code>new OpenAITransport(c)</code>:</p>
+<pre><code><span class="tok-key">import</span> { transports } <span class="tok-key">from</span> <span class="tok-str">'@axium-lab/helix/transports'</span>;
+
+transports.<span class="tok-fn">openai</span>({ apiKey });
+transports.<span class="tok-fn">openaiCompatible</span>({ baseUrl, apiKey });
+transports.<span class="tok-fn">gemini</span>({ apiKey });
+transports.<span class="tok-fn">azure</span>({ apiKey, baseUrl, apiVersion });</code></pre>
+      <p><strong>Not implemented:</strong> <code>VertexTransport</code>, <code>AnthropicTransport</code>.</p>
+    </section>
+
+    <section id="shared">
+      <h2>Shared options</h2>
+      <p class="section-sub">Every transport extends <code>HttpTransportConfig</code>.</p>
+      <table>
+        <thead><tr><th>Option</th><th>Type</th><th>Default</th><th>Meaning</th></tr></thead>
+        <tbody>
+          <tr><td><code>baseUrl</code></td><td><code>string</code></td><td>per transport</td><td>Endpoint origin. May or may not include the API version — the join deduplicates it, so both conventions work.</td></tr>
+          <tr><td><code>timeoutMs</code></td><td><code>number</code></td><td><code>600000</code></td><td>Bounds <strong>time to first response, not stream duration</strong>. A long generation is not a timeout.</td></tr>
+          <tr><td><code>fetchImpl</code></td><td><code>typeof fetch</code></td><td>global <code>fetch</code></td><td>Injected in tests, or to route through an instrumented client.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="openai">
+      <h2>OpenAI</h2>
+      <p class="section-sub">Bearer auth, with the two optional scoping headers.</p>
+<pre><code><span class="tok-key">new</span> <span class="tok-fn">OpenAITransport</span>({
+  apiKey: process.env.OPENAI_API_KEY!,
+  organization: <span class="tok-str">'org-…'</span>,   <span class="tok-com">// sent as OpenAI-Organization</span>
+  project: <span class="tok-str">'proj_…'</span>,       <span class="tok-com">// sent as OpenAI-Project</span>
+});</code></pre>
+      <table>
+        <thead><tr><th>Option</th><th>Required</th><th>Notes</th></tr></thead>
+        <tbody>
+          <tr><td><code>apiKey</code></td><td><span class="badge ok">yes</span></td><td>Sent as <code>Authorization: Bearer …</code></td></tr>
+          <tr><td><code>organization</code></td><td><span class="badge soon">no</span></td><td>Header only when set</td></tr>
+          <tr><td><code>project</code></td><td><span class="badge soon">no</span></td><td>Header only when set</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="azure">
+      <h2>Azure OpenAI</h2>
+      <p class="section-sub">Same dialect, different address. The clearest evidence the dialect/transport split was right: adding Azure required <strong>no translation code at all</strong>.</p>
+<pre><code><span class="tok-key">new</span> <span class="tok-fn">AzureTransport</span>({
+  apiKey: process.env.AZURE_API_KEY!,
+  baseUrl: <span class="tok-str">'https://my-resource.openai.azure.com'</span>,
+  apiVersion: <span class="tok-str">'2024-10-21'</span>,
+  deployment: <span class="tok-str">'gpt-4o-mini-prod'</span>,   <span class="tok-com">// optional — pins every request to one deployment</span>
+});</code></pre>
+      <table>
+        <thead><tr><th>Option</th><th>Required</th><th>Notes</th></tr></thead>
+        <tbody>
+          <tr><td><code>apiKey</code></td><td><span class="badge ok">yes</span></td><td>Sent as the <code>api-key</code> header</td></tr>
+          <tr><td><code>baseUrl</code></td><td><span class="badge ok">yes</span></td><td>The resource endpoint. There is no sensible default.</td></tr>
+          <tr><td><code>apiVersion</code></td><td><span class="badge ok">yes</span></td><td>Applied to every request <strong>except model listing</strong></td></tr>
+          <tr><td><code>deployment</code></td><td><span class="badge soon">no</span></td><td>When set, <code>body.model</code> is never read. Leave unset to route per request.</td></tr>
+        </tbody>
+      </table>
+      <div class="callout warn">
+        <strong>Model listing is pinned to an old API version, on purpose.</strong> Carried over from v0.1 (ADR-0004):
+        <code>/openai/deployments</code> returns <strong>404</strong> on newer api-versions even when those versions
+        are perfectly valid for inference. So that one endpoint is deliberately decoupled from
+        <code>config.apiVersion</code> and hardcodes <code>2023-03-15-preview</code>. Do not "modernise" it without
+        checking against a live resource.
+      </div>
+      <div class="callout">
+        Setting <code>deployment</code> <strong>restores the invariant</strong> that a transport does not inspect
+        payloads — it is the reason the option exists. Without it, Azure has to read the deployment name from
+        <code>body.model</code>, because on Azure the deployment is chosen per request.
+      </div>
+    </section>
+
+    <section id="gemini">
+      <h2>Gemini (AI Studio)</h2>
+      <p class="section-sub">One option beyond the shared set. Google AI Studio implements all four capabilities, files with a fixed 48 h retention.</p>
+<pre><code><span class="tok-key">new</span> <span class="tok-fn">GeminiTransport</span>({ apiKey: process.env.GEMINI_API_KEY! });</code></pre>
+      <div class="callout">
+        <strong>The key travels as a header, not as <code>?key=</code>.</strong> Google accepts either, and both work
+        against every endpoint targeted here — but a query parameter lands in access logs, proxy logs and browser
+        history, and the query already belongs to the dialect (Gemini's streaming route carries <code>?alt=sse</code>).
+        Staying out of it keeps the two layers disjoint.
+      </div>
+      <p><strong>Vertex AI is not implemented.</strong> It would be a second transport over the same <code>gemini</code> dialect — plus the awkward part: Vertex has no Files API at all, and is backed by Google Cloud Storage instead.</p>
+    </section>
+
+    <section id="compatible">
+      <h2>OpenAI-compatible</h2>
+      <p class="section-sub">Any vendor exposing an OpenAI-shaped API: Groq, Ollama, OpenRouter, vLLM, a self-hosted gateway — and llm-mock, which is why the test suite needs no special mocking layer. <strong>A mock endpoint is just another endpoint.</strong></p>
+<pre><code><span class="tok-key">new</span> <span class="tok-fn">OpenAICompatibleTransport</span>({
+  baseUrl: <span class="tok-str">'https://api.groq.com/openai/v1'</span>,
+  apiKey: process.env.GROQ_API_KEY,
+  capabilities: { files: <span class="tok-key">false</span>, models: <span class="tok-key">false</span> },
+});</code></pre>
+      <table>
+        <thead><tr><th>Option</th><th>Required</th><th>Notes</th></tr></thead>
+        <tbody>
+          <tr><td><code>baseUrl</code></td><td><span class="badge ok">yes</span></td><td>There is no default address for "some OpenAI-compatible vendor".</td></tr>
+          <tr><td><code>apiKey</code></td><td><span class="badge soon">no</span></td><td>A local Ollama needs none. <strong>No key, no header</strong> — rather than an <code>Authorization: Bearer undefined</code> that some servers reject outright.</td></tr>
+          <tr><td><code>capabilities</code></td><td><span class="badge soon">no</span></td><td><code>Partial&lt;Capabilities&gt;</code>, merged over "everything".</td></tr>
+        </tbody>
+      </table>
+      <div class="callout">
+        <strong>Declare what your endpoint actually implements.</strong> The default is everything, because most
+        vendors do support the generation surface and claiming less would make <code>helix.capabilities</code>
+        useless. But compatibility is partial in practice: plenty of vendors serve <code>/chat/completions</code>
+        and nothing else, and saying so here is what lets a proxy answer "no files on this endpoint" without
+        spending a request to find out.
+      </div>
+      <p>Against llm-mock, no credentials and nothing to install:</p>
+<pre><code><span class="tok-key">new</span> <span class="tok-fn">OpenAICompatibleTransport</span>({
+  baseUrl: <span class="tok-str">'https://api.llm-mock.dev/openai/v1'</span>,
+  apiKey: <span class="tok-str">'sk-mock-key-01'</span>,
+});</code></pre>
+    </section>
+
+    <section id="urls">
+      <h2>URL resolution</h2>
+      <p class="section-sub">Dialects emit paths <strong>with</strong> the version prefix, because that keeps route matching and route building symmetric. The ecosystem convention is for a base URL to <strong>end</strong> in the version. Joining naively would give <code>/v1/v1/chat/completions</code>.</p>
+      <div class="table-scroll">
+      <table>
+        <thead><tr><th>Base URL</th><th>+ dialect path</th><th>Result</th></tr></thead>
+        <tbody>
+          <tr><td><code>https://api.openai.com</code></td><td><code>/v1/chat/completions</code></td><td><code>…/v1/chat/completions</code></td></tr>
+          <tr><td><code>https://api.openai.com/v1</code></td><td><code>/v1/chat/completions</code></td><td><code>…/v1/chat/completions</code></td></tr>
+          <tr><td><code>https://api.llm-mock.dev/openai/v1</code></td><td><code>/v1/chat/completions</code></td><td><code>…/openai/v1/chat/completions</code></td></tr>
+        </tbody>
+      </table>
+      </div>
+      <div class="callout">
+        <strong>Only version-shaped segments are deduplicated</strong> (<code>v1</code>, <code>v1beta</code>,
+        <code>v2alpha</code>), which is what makes this safe rather than clever: a base URL ending in
+        <code>/models</code> will never swallow a path starting with <code>/models/</code>.
+      </div>
+    </section>
+
+    <section id="errors">
+      <h2>Errors and status codes</h2>
+      <p class="section-sub">The rule that surprises people: <code>send</code> does <strong>not</strong> throw on a 4xx.</p>
+<pre><code><span class="tok-key">const</span> res = <span class="tok-key">await</span> transport.<span class="tok-fn">send</span>(wire);
+res.status   <span class="tok-com">// 429 — a WireResponse, not a thrown error</span></code></pre>
+      <div class="callout">
+        <strong>Only a dialect can read its provider's error body</strong>, and there is a lot hidden in there —
+        Google reports an invalid API key as HTTP 400 <code>INVALID_ARGUMENT</code>, with the truth in
+        <code>details[].reason</code>. So a 429 is a <code>WireResponse</code> with <code>status: 429</code>, and
+        <code>decodeResponse</code> is what turns it into a <code>HelixError</code>.
+      </div>
+      <p>A failure with <em>no</em> response — DNS, refused connection, timeout — <strong>does</strong> throw, because there is no <code>WireResponse</code> to return. Same for <code>sendStream</code> when the response opens with an error status: there is no stream to hand back.</p>
+    </section>
+
+    <section id="exceptions">
+      <h2>The two exceptions</h2>
+      <p class="section-sub">A transport never inspects a body. Two places break that, both documented in the code, and both are transports that must read one.</p>
+      <table>
+        <thead><tr><th>Where</th><th>Why</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><strong>Azure</strong></td>
+            <td>Needs the deployment name for its URL, and on Azure the deployment is chosen per request — it lives in <code>body.model</code>, where the dialect put it. Setting <code>deployment</code> in the config removes the need.</td>
+          </tr>
+          <tr>
+            <td><strong>Gemini file upload</strong></td>
+            <td>A two-step resumable exchange: start, read a URL from a response header, then send the bytes. One logical operation, two HTTP requests — and <code>encodeRequest</code> returns only one.</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="callout warn">
+        <strong>A third would mean the contract should grow multi-step operations</strong> rather than keep
+        collecting exceptions.
+      </div>
+    </section>
+
+    <section id="custom">
+      <h2>Writing your own</h2>
+      <p class="section-sub"><code>Transport</code> is public API on purpose: an endpoint can be added from outside without modifying the package. Three methods and two properties.</p>
+<pre><code><span class="tok-key">interface</span> <span class="tok-type">Transport</span> {
+  <span class="tok-key">readonly</span> dialect: <span class="tok-type">DialectName</span>;
+  <span class="tok-key">readonly</span> capabilities: <span class="tok-type">Capabilities</span>;
+
+  <span class="tok-com">/** Adds base URL, auth, any mandated parameter. `send` calls this already. */</span>
+  <span class="tok-fn">prepare</span>(req: <span class="tok-type">WireRequest</span>): <span class="tok-type">Promise</span>&lt;<span class="tok-type">WireRequest</span>&gt;;
+  <span class="tok-com">/** Does NOT throw on an HTTP error status — only when there is no response. */</span>
+  <span class="tok-fn">send</span>(req: <span class="tok-type">WireRequest</span>): <span class="tok-type">Promise</span>&lt;<span class="tok-type">WireResponse</span>&gt;;
+  <span class="tok-fn">sendStream</span>(req: <span class="tok-type">WireRequest</span>): <span class="tok-type">AsyncIterable</span>&lt;<span class="tok-type">Uint8Array</span>&gt;;
+}</code></pre>
+      <p>The short path is extending <code>HttpTransport</code>, which already implements <code>send</code>, <code>sendStream</code>, timeouts and URL joining. Only <code>prepare</code> and the declarations are left:</p>
+<pre><code><span class="tok-key">import</span> { HttpTransport } <span class="tok-key">from</span> <span class="tok-str">'@axium-lab/helix/transports'</span>;
+<span class="tok-key">import</span> { FULL_CAPABILITIES } <span class="tok-key">from</span> <span class="tok-str">'@axium-lab/helix/core'</span>;
+
+<span class="tok-key">class</span> <span class="tok-type">MyGatewayTransport</span> <span class="tok-key">extends</span> <span class="tok-type">HttpTransport</span> {
+  <span class="tok-key">readonly</span> dialect: <span class="tok-type">DialectName</span> = <span class="tok-str">'openai'</span>;
+  <span class="tok-key">readonly</span> capabilities = { ...FULL_CAPABILITIES, files: <span class="tok-key">false</span> };
+
+  <span class="tok-key">protected readonly</span> provider = <span class="tok-str">'my-gateway'</span>;
+  <span class="tok-key">protected readonly</span> baseUrl = <span class="tok-str">'https://gateway.internal'</span>;
+
+  <span class="tok-fn">prepare</span>(req: <span class="tok-type">WireRequest</span>): <span class="tok-type">Promise</span>&lt;<span class="tok-type">WireRequest</span>&gt; {
+    <span class="tok-key">return</span> <span class="tok-type">Promise</span>.<span class="tok-fn">resolve</span>(<span class="tok-key">this</span>.<span class="tok-fn">withHeaders</span>(req, { <span class="tok-str">'x-tenant'</span>: <span class="tok-key">this</span>.tenant }));
+  }
+}</code></pre>
+      <div class="callout">
+        <code>prepare</code> is <strong>async because some endpoints have to mint credentials</strong> — Vertex
+        exchanges a service account for an OAuth token, and that is a network round trip of its own. It is public
+        for inspection and logging (seeing exactly what would go on the wire), <strong>not</strong> as a step
+        callers are expected to remember: <code>send</code> and <code>sendStream</code> already call it.
+      </div>
+      <p>Then pass it to <code>Helix</code> like any other. The dialect is resolved from the <code>dialect</code> field; pass <code>config.dialect</code> explicitly only if it is a translator that is not in the built-in registry.</p>
+    </section>
+  </main>
+</div>
+</div>
+
+<footer>
+  <div class="wrap">
+    <div>Built by <a class="footer-brand" href="https://axium-lab.com">Axium</a> — the Zero Trust AI gateway.</div>
+    <div class="footer-links">
+      <a href="index.html">Get started</a>
+      <a href="sdk.html">SDK</a>
+      <a href="transports.html">Transports</a>
+      <a href="dialects.html">Dialects</a>
+      <a href="reference.html">Reference</a>
+      <a href="https://github.com/axium-lab/helix">GitHub</a>
+    </div>
+  </div>
+</footer>
+</body>
+</html>
