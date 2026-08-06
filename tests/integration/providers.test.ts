@@ -21,13 +21,20 @@ import type { HelixRequest } from '../../src/core/index.js';
 const OPENAI_KEY = process.env.HELIX_OPENAI_API_KEY ?? '';
 const GEMINI_KEY = process.env.HELIX_GEMINI_API_KEY ?? '';
 
-/** Small, cheap, and enough to prove the request was understood. */
+/**
+ * Small, cheap, and enough to prove the request was understood.
+ *
+ * `max_output_tokens` is generous for a one-word answer on purpose: the current
+ * Gemini models reason before they speak, and the budget covers that too. At 16
+ * the whole allowance went on thinking and the call came back `MAX_TOKENS` with
+ * an empty output — a green request that looks like a broken decoder.
+ */
 const PROMPT: Omit<HelixRequest, 'model'> = {
   instructions: 'Answer with exactly one word.',
   input: [
     { role: 'user', content: [{ type: 'input_text', text: 'Say: pong' }] },
   ],
-  max_output_tokens: 16,
+  max_output_tokens: 256,
   temperature: 0,
 };
 
@@ -76,7 +83,7 @@ describe.skipIf(GEMINI_KEY === '')('Gemini, live', () => {
     async () => {
       const res = await helix.responses.create({
         ...PROMPT,
-        model: 'gemini-2.0-flash',
+        model: 'gemini-3.6-flash',
       });
 
       expect(res.status).toBe('completed');
@@ -102,7 +109,7 @@ describe.skipIf(GEMINI_KEY === '')('Gemini, live', () => {
         method: 'POST',
         path: '/v1/chat/completions',
         body: {
-          model: 'gemini-2.0-flash',
+          model: 'gemini-3.6-flash',
           messages: [
             { role: 'system', content: 'Answer with exactly one word.' },
             { role: 'user', content: 'Say: pong' },
