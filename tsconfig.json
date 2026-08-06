@@ -22,6 +22,14 @@
     // them into runtime or the bundle.
     "verbatimModuleSyntax": true,
 
+    // Mirrors the alias in `vitest.config.ts`, so a test can import the published
+    // specifier and still be checked against the working tree. Without it,
+    // NodeNext self-resolves the name through `exports` to `dist/`, and typecheck
+    // would pass or fail on whatever was last built.
+    "paths": {
+      "@axium-lab/helix": ["./src/index.ts"]
+    },
+
     "declaration": true,
     "skipLibCheck": true,
     "esModuleInterop": true,

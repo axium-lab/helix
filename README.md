@@ -169,6 +169,7 @@ npm run build         # tsup + the dist guard
 | `test:unit` | fixtures on disk | **no** | dialects, the IR, pure logic |
 | `test:mock` | [llm-mock](https://github.com/axium-lab/llm-mock) | yes | transports, assembly, real wire shapes |
 | `test:integration` | real providers | yes | self-skips without credentials |
+| `test:manual` | real providers | yes | a scratchpad, not a check — never runs in `npm test` |
 
 The unit tier is guarded: **a unit test that reaches the network fails**. Three did
 so by accident during development, and each passed for the wrong reason — an auth

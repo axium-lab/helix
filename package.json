@@ -53,7 +53,8 @@
     "test:watch": "vitest",
     "test:unit": "vitest run tests/unit",
     "test:mock": "vitest run tests/mock",
-    "test:integration": "vitest run tests/integration"
+    "test:integration": "vitest run tests/integration",
+    "test:manual": "HELIX_MANUAL=1 vitest run tests/manual"
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "^0.68.0",
