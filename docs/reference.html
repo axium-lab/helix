@@ -324,9 +324,15 @@ npm run build         <span class="tok-com"># tsup + the dist guard</span></code
           <tr><td><code>test:unit</code></td><td>fixtures on disk</td><td><span class="badge no">no</span></td><td>dialects, the IR, pure logic</td></tr>
           <tr><td><code>test:mock</code></td><td><a href="https://llm-mock.dev/api.html">llm-mock</a></td><td><span class="badge ok">yes</span></td><td>transports, assembly, real wire shapes</td></tr>
           <tr><td><code>test:integration</code></td><td>real providers</td><td><span class="badge ok">yes</span></td><td>self-skips without credentials</td></tr>
-          <tr><td><code>test:manual</code></td><td>real providers</td><td><span class="badge ok">yes</span></td><td>a scratchpad to edit and re-run, not a check — <strong>never runs in <code>npm test</code></strong></td></tr>
+          <tr><td><code>test:manual</code></td><td>real providers</td><td><span class="badge ok">yes</span></td><td>a scratchpad to edit and re-run, not a check — <strong>excluded from <code>npm test</code> and from CI</strong></td></tr>
         </tbody>
       </table>
+      <div class="callout">
+        The manual tier is a <strong>mode, not a directory in the run</strong>: <code>HELIX_MANUAL=1</code> makes the
+        run contain <code>tests/manual/</code> and nothing else, and without it those files are not collected at all —
+        so no CI can reach a scratchpad that spends money. A positional argument picks one file:
+        <code>npm run test:manual -- structured-output</code>.
+      </div>
       <div class="callout">
         <strong>The unit tier is guarded: a unit test that reaches the network fails.</strong> Three did so by
         accident during development, and each passed for the wrong reason — an auth failure throws just as

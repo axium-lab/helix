@@ -169,7 +169,17 @@ npm run build         # tsup + the dist guard
 | `test:unit` | fixtures on disk | **no** | dialects, the IR, pure logic |
 | `test:mock` | [llm-mock](https://github.com/axium-lab/llm-mock) | yes | transports, assembly, real wire shapes |
 | `test:integration` | real providers | yes | self-skips without credentials |
-| `test:manual` | real providers | yes | a scratchpad, not a check — never runs in `npm test` |
+| `test:manual` | real providers | yes | a scratchpad, not a check — **excluded from `npm test` and from CI** |
+
+The manual tier is a **mode, not a directory in the run**: `HELIX_MANUAL=1` makes
+the run contain `tests/manual/` and nothing else, and without it those files are
+not collected at all — so no CI can reach a scratchpad that spends money. A
+positional argument picks one file:
+
+```bash
+npm run test:manual                          # the whole tier
+npm run test:manual -- structured-output     # one file
+```
 
 The unit tier is guarded: **a unit test that reaches the network fails**. Three did
 so by accident during development, and each passed for the wrong reason — an auth
