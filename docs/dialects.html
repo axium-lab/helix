@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Dialects — Helix</title>
+<meta name="description" content="The translators: four functions, two directions. Decoding and encoding wire formats, the proxy recipe, streaming translation and error shapes." />
+<meta name="theme-color" content="#0b0e14" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%235b7cfa'/><text x='16' y='23' font-family='monospace' font-size='15' font-weight='700' fill='%23ffffff' text-anchor='middle'>Hx</text></svg>" />
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<div class="wrap">
+  <nav>
+    <div class="brand"><a href="index.html">axium<span>/</span>helix</a></div>
+    <div class="nav-links">
+      <a href="index.html">Get started</a>
+      <a href="sdk.html">SDK</a>
+      <a href="transports.html">Transports</a>
+      <a class="active" href="dialects.html">Dialects</a>
+      <a href="reference.html">Reference</a>
+      <a class="gh" href="https://github.com/axium-lab/helix">GitHub ↗</a>
+    </div>
+  </nav>
+</div>
+
+<header>
+  <div class="wrap">
+    <span class="eyebrow">Guide</span>
+    <h1>Dialects</h1>
+    <p class="sub">
+      A dialect knows how to speak <strong>one</strong> wire format and translate it into the common language,
+      in both directions. It never touches the network, knows no URLs and no API keys — it takes text in and
+      gives text back. Which is why it is tested against sample files, in milliseconds, with no credentials.
+    </p>
+  </div>
+</header>
+
+<div class="wrap">
+<div class="layout">
+  <aside class="toc">
+    <p class="toc-title">On this page</p>
+    <p class="toc-group">The contract</p>
+    <ul>
+      <li><a href="#registry">The registry</a></li>
+      <li><a href="#methods">Four functions</a></li>
+      <li><a href="#surfaces">Surfaces</a></li>
+    </ul>
+    <p class="toc-group">Recipes</p>
+    <ul>
+      <li><a href="#proxy">Translating a request</a></li>
+      <li><a href="#stream">Translating a stream</a></li>
+      <li><a href="#errors">Translating an error</a></li>
+    </ul>
+    <p class="toc-group">Details</p>
+    <ul>
+      <li><a href="#operations">Operations</a></li>
+      <li><a href="#wire">Wire shapes</a></li>
+      <li><a href="#asymmetries">Known asymmetries</a></li>
+    </ul>
+  </aside>
+
+  <main>
+    <section id="registry">
+      <h2>The registry</h2>
+      <p class="section-sub">Plain objects, not classes: dialects hold no credentials, touch no network and are deterministic, so there is nothing to instantiate.</p>
+<pre><code><span class="tok-key">import</span> { dialects } <span class="tok-key">from</span> <span class="tok-str">'@axium-lab/helix/dialects'</span>;
+
+dialects.openai   <span class="tok-com">// ✅ /v1/chat/completions and /v1/responses</span>
+dialects.gemini   <span class="tok-com">// ✅ generateContent and streamGenerateContent</span>
+dialects.anthropic <span class="tok-com">// ❌ does not exist — this line does not compile</span></code></pre>
+      <div class="callout">
+        The registry is typed as a <strong>partial record</strong> precisely so that reaching for a missing dialect
+        is a <strong>compile error</strong> rather than an <code>undefined</code> at runtime.
+      </div>
+      <p><code>@axium-lab/helix/dialects</code> is the better import for a proxy: it avoids pulling in the SDK facade.</p>
+    </section>
+
+    <section id="methods">
+      <h2>Four functions, two directions</h2>
+      <p class="section-sub"><strong><code>decode*</code> translates towards the common language, <code>encode*</code> away from it. <code>*Request</code> is what goes, <code>*Response</code> is what comes back.</strong> Plus two for streaming and one for failures.</p>
+<pre><code><span class="tok-key">interface</span> <span class="tok-type">Dialect</span> {
+  <span class="tok-key">readonly</span> name: <span class="tok-type">DialectName</span>;
+  <span class="tok-key">readonly</span> defaultSurface: <span class="tok-type">WireSurface</span>;
+
+  <span class="tok-fn">decodeRequest</span>(req: <span class="tok-type">WireRequest</span>): <span class="tok-type">DecodedRequest</span>;
+  <span class="tok-fn">encodeRequest</span>(op: <span class="tok-type">DecodedRequest</span>, opts?: <span class="tok-type">EncodeOptions</span>): <span class="tok-type">EncodedRequest</span>;
+  <span class="tok-fn">decodeResponse</span>(res: <span class="tok-type">WireResponse</span>, op: <span class="tok-type">DecodedRequest</span>): <span class="tok-type">DecodedResponse</span>;
+  <span class="tok-fn">encodeResponse</span>(res: <span class="tok-type">DecodedResponse</span>, op: <span class="tok-type">DecodedRequest</span>): <span class="tok-type">WireResponse</span>;
+
+  <span class="tok-fn">decodeStream</span>(chunks: <span class="tok-type">AsyncIterable</span>&lt;<span class="tok-type">Uint8Array</span>&gt;, op: <span class="tok-type">DecodedRequest</span>): <span class="tok-type">AsyncIterable</span>&lt;<span class="tok-type">HelixEvent</span>&gt;;
+  <span class="tok-fn">encodeStream</span>(events: <span class="tok-type">AsyncIterable</span>&lt;<span class="tok-type">HelixEvent</span>&gt;, op: <span class="tok-type">DecodedRequest</span>): <span class="tok-type">AsyncIterable</span>&lt;<span class="tok-type">Uint8Array</span>&gt;;
+
+  <span class="tok-fn">encodeError</span>(err: <span class="tok-type">HelixError</span>): <span class="tok-type">WireResponse</span>;
+}</code></pre>
+      <table>
+        <thead><tr><th>Function</th><th>Used by a proxy</th><th>Used by the SDK</th><th>What it does</th></tr></thead>
+        <tbody>
+          <tr><td><code>decodeRequest</code></td><td><span class="badge ok">✅</span></td><td><span class="dash">—</span></td><td>Works out <strong>what is being asked</strong> from the path, and converts the body into the IR. The door through which a client request comes in.</td></tr>
+          <tr><td><code>encodeRequest</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td>The exact inverse: builds the HTTP request that provider understands — verb, path, query and body.</td></tr>
+          <tr><td><code>decodeResponse</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td>Translates what the provider answered. Needs the original operation, because a response often cannot be interpreted without knowing what was asked.</td></tr>
+          <tr><td><code>encodeResponse</code></td><td><span class="badge ok">✅</span></td><td><span class="dash">—</span></td><td>Writes an IR response in that provider's format. A proxy's last line.</td></tr>
+        </tbody>
+      </table>
+      <div class="callout">
+        <strong><code>encodeRequest</code> returns a complete <code>WireRequest</code></strong> — method, path, query,
+        headers, body — not just a body. That is what lets Gemini put the model in the URI while OpenAI puts it in
+        the body.
+      </div>
+      <div class="callout">
+        <strong><code>decodeRequest</code> throws.</strong> <code>not_found</code> for an unserved path,
+        <code>invalid_request</code> for a bad body. <strong><code>decodeResponse</code> throws</strong> when the
+        response carries an error status — that is where a 429 <code>WireResponse</code> becomes a
+        <code>HelixError</code>.
+      </div>
+    </section>
+
+    <section id="surfaces">
+      <h2>Surfaces</h2>
+      <p class="section-sub">A dialect is not always one wire format. OpenAI serves both <code>/v1/chat/completions</code> and <code>/v1/responses</code>, with different request <em>and</em> response shapes for the same operation.</p>
+      <table>
+        <thead><tr><th>Surface</th><th>Route</th></tr></thead>
+        <tbody>
+          <tr><td><code>openai.chat</code></td><td><code>POST /v1/chat/completions</code> — what virtually every client uses today</td></tr>
+          <tr><td><code>openai.responses</code></td><td><code>POST /v1/responses</code> — OpenAI's newer surface</td></tr>
+          <tr><td><code>gemini.generate</code></td><td><code>POST /v1beta/models/{model}:generateContent</code></td></tr>
+          <tr><td><code>anthropic.messages</code></td><td><code>POST /v1/messages</code> <span class="badge no">not implemented</span></td></tr>
+        </tbody>
+      </table>
+      <div class="callout">
+        <strong>When a client comes in on <code>chat/completions</code>, it must be answered with a
+        <code>chat.completion</code> object</strong> — not a <code>response</code> object — or its SDK will not
+        recognise the reply. The IR deliberately does not record which shape produced it (that is the point of a
+        pivot format), so the surface travels alongside it in <code>RequestSource</code>.
+      </div>
+      <p>Note the asymmetry this resolves: translating OpenAI → Gemini, the Gemini dialect picks its <em>own</em> surface when encoding the outbound request and ignores <code>source</code> entirely. It only matters to whichever dialect writes the reply to the original client.</p>
+      <p><code>defaultSurface</code> exists for the SDK, which builds requests from scratch and so has no incoming surface to preserve — but <code>encodeRequest</code> still needs one to pick a route.</p>
+    </section>
+
+    <section id="proxy">
+      <h2>Translating a request</h2>
+      <p class="section-sub">The whole proxy, in five lines. A client speaking OpenAI, a provider speaking Gemini.</p>
+<pre><code><span class="tok-key">import</span> { dialects } <span class="tok-key">from</span> <span class="tok-str">'@axium-lab/helix/dialects'</span>;
+
+<span class="tok-key">const</span> decoded  = dialects.openai.<span class="tok-fn">decodeRequest</span>(wireIn);
+<span class="tok-key">const</span> { wire } = dialects.gemini.<span class="tok-fn">encodeRequest</span>(decoded);
+<span class="tok-key">const</span> upstream = <span class="tok-key">await</span> transport.<span class="tok-fn">send</span>(wire);
+<span class="tok-key">const</span> ir       = dialects.gemini.<span class="tok-fn">decodeResponse</span>(upstream, decoded);
+<span class="tok-key">const</span> wireBack = dialects.openai.<span class="tok-fn">encodeResponse</span>(ir, decoded);</code></pre>
+      <p>Mounted on an HTTP route, with warnings and failures handled:</p>
+<pre><code>app.<span class="tok-fn">post</span>(<span class="tok-str">'/v1/*'</span>, <span class="tok-key">async</span> (req, res) =&gt; {
+  <span class="tok-key">let</span> decoded;
+  <span class="tok-key">try</span> {
+    decoded = dialects.openai.<span class="tok-fn">decodeRequest</span>({
+      method: <span class="tok-str">'POST'</span>,
+      path: req.path,
+      query: req.query,
+      headers: req.headers,
+      body: req.body,
+    });
+
+    <span class="tok-key">const</span> { wire, warnings } = dialects.gemini.<span class="tok-fn">encodeRequest</span>(decoded);
+    <span class="tok-key">if</span> (warnings.length &gt; <span class="tok-num">0</span>) logger.<span class="tok-fn">warn</span>({ warnings });
+
+    <span class="tok-key">const</span> ir  = dialects.gemini.<span class="tok-fn">decodeResponse</span>(<span class="tok-key">await</span> transport.<span class="tok-fn">send</span>(wire), decoded);
+    <span class="tok-key">const</span> out = dialects.openai.<span class="tok-fn">encodeResponse</span>(ir, decoded);
+
+    res.<span class="tok-fn">status</span>(out.status).<span class="tok-fn">set</span>(out.headers).<span class="tok-fn">json</span>(out.body);
+  } <span class="tok-key">catch</span> (err) {
+    <span class="tok-key">const</span> out = dialects.openai.<span class="tok-fn">encodeError</span>(<span class="tok-fn">toHelixError</span>(err));
+    res.<span class="tok-fn">status</span>(out.status).<span class="tok-fn">json</span>(out.body);
+  }
+});</code></pre>
+      <div class="callout">
+        <strong>A proxy passes the <code>DecodedResponse</code> straight through</strong> from
+        <code>decodeResponse</code> to <code>encodeResponse</code> — it does not necessarily know which operation
+        it is relaying, and it does not need to. Only the SDK, which always does, narrows first with
+        <code>expectOperation</code>.
+      </div>
+    </section>
+
+    <section id="stream">
+      <h2>Translating a stream</h2>
+      <p class="section-sub">The same journey with a different cargo: events flowing instead of one payload.</p>
+<pre><code><span class="tok-key">const</span> events   = dialects.gemini.<span class="tok-fn">decodeStream</span>(transport.<span class="tok-fn">sendStream</span>(wire), decoded);
+<span class="tok-key">const</span> outbound = dialects.openai.<span class="tok-fn">encodeStream</span>(events, decoded);   <span class="tok-com">// SSE bytes</span>
+
+<span class="tok-key">for await</span> (<span class="tok-key">const</span> chunk <span class="tok-key">of</span> outbound) res.<span class="tok-fn">write</span>(chunk);
+res.<span class="tok-fn">end</span>();</code></pre>
+      <div class="callout">
+        <strong>Both streaming methods take the operation because the streaming format differs per surface, not
+        just per dialect.</strong> <code>chat/completions</code> emits anonymous <code>chat.completion.chunk</code>
+        objects terminated by a <code>[DONE]</code> sentinel, while <code>/v1/responses</code> emits ten named SSE
+        events and no sentinel at all.
+      </div>
+      <p>Raw bytes come out of the transport, not parsed events: framing SSE is generic HTTP work and interpreting each frame is dialect work, so the split falls exactly there. <code>parseSse</code> and <code>formatSse</code> are exported if you need the framing on its own.</p>
+    </section>
+
+    <section id="errors">
+      <h2>Translating an error</h2>
+      <p class="section-sub"><code>encodeError</code> exists so that <strong>the client's <code>catch</code> keeps working</strong>. A proxy that translates successes but returns foreign-shaped errors breaks client SDKs, which catch on concrete shapes.</p>
+<pre><code><span class="tok-key">const</span> out = dialects.openai.<span class="tok-fn">encodeError</span>(err);
+res.<span class="tok-fn">status</span>(out.status).<span class="tok-fn">json</span>(out.body);   <span class="tok-com">// an OpenAI-shaped error envelope</span></code></pre>
+      <p>Eleven categories, each with an <code>httpStatus</code> that is always a number — <code>502</code> for a connection error, <code>504</code> for a timeout, the category's own status otherwise — so an error can be forwarded straight to a client. The full table is in <a href="sdk.html#errors">Error handling</a>.</p>
+    </section>
+
+    <section id="operations">
+      <h2>Operations</h2>
+      <p class="section-sub">What <code>decodeRequest</code> recognises from a path, and what <code>decodeResponse</code> labels its result with.</p>
+<pre><code><span class="tok-key">type</span> <span class="tok-type">DecodedOperation</span> =
+  | { operation: <span class="tok-str">'responses.create'</span>; stream: <span class="tok-type">boolean</span>; request: <span class="tok-type">HelixRequest</span> }
+  | { operation: <span class="tok-str">'models.list'</span> }
+  | { operation: <span class="tok-str">'models.get'</span>; model: <span class="tok-type">string</span> }
+  | { operation: <span class="tok-str">'files.create'</span>; file: <span class="tok-type">FilesCreateParams</span> }
+  | { operation: <span class="tok-str">'files.get'</span>; fileId: <span class="tok-type">string</span> }
+  | { operation: <span class="tok-str">'files.delete'</span>; fileId: <span class="tok-type">string</span> }
+  | { operation: <span class="tok-str">'files.list'</span> };
+
+<span class="tok-key">type</span> <span class="tok-type">DecodedRequest</span> = <span class="tok-type">DecodedOperation</span> &amp; { source: <span class="tok-type">RequestSource</span> };</code></pre>
+      <p>When you <em>do</em> know what you asked for, narrow it — this is what the SDK does:</p>
+<pre><code><span class="tok-key">import</span> { expectOperation } <span class="tok-key">from</span> <span class="tok-str">'@axium-lab/helix/core'</span>;
+
+<span class="tok-key">const</span> { response } = <span class="tok-fn">expectOperation</span>(ir, <span class="tok-str">'responses.create'</span>);   <span class="tok-com">// throws if the arm differs</span></code></pre>
+      <p>The result is labelled with the operation it answers for a reason: <strong>a model list is not a <code>HelixResponse</code></strong>, and a caller has to be able to tell them apart without inspecting the payload.</p>
+    </section>
+
+    <section id="wire">
+      <h2>Wire shapes</h2>
+      <p class="section-sub">What goes in and comes out of a dialect. Never absolute URLs — those belong to the transport.</p>
+<pre><code><span class="tok-key">interface</span> <span class="tok-type">WireRequest</span> {
+  method: <span class="tok-str">'GET'</span> | <span class="tok-str">'POST'</span> | <span class="tok-str">'PUT'</span> | <span class="tok-str">'DELETE'</span>;
+  path: <span class="tok-type">string</span>;                          <span class="tok-com">// dialect-relative, never absolute</span>
+  query?: <span class="tok-type">Record</span>&lt;<span class="tok-type">string</span>, <span class="tok-type">string</span>&gt;;
+  headers?: <span class="tok-type">Record</span>&lt;<span class="tok-type">string</span>, <span class="tok-type">string</span>&gt;;      <span class="tok-com">// lowercase keys, by contract</span>
+  body?: <span class="tok-type">unknown</span>;                        <span class="tok-com">// JSON, string, bytes or MultipartBody</span>
+}
+
+<span class="tok-key">interface</span> <span class="tok-type">WireResponse</span> {
+  status: <span class="tok-type">number</span>;
+  headers?: <span class="tok-type">Record</span>&lt;<span class="tok-type">string</span>, <span class="tok-type">string</span>&gt;;
+  body: <span class="tok-type">unknown</span>;
+}</code></pre>
+      <p>File uploads travel as plain data rather than a <code>FormData</code>:</p>
+<pre><code><span class="tok-key">interface</span> <span class="tok-type">MultipartBody</span> {
+  kind: <span class="tok-str">'multipart'</span>;
+  parts: <span class="tok-type">MultipartPart</span>[];
+}
+
+<span class="tok-key">interface</span> <span class="tok-type">MultipartPart</span> {
+  name: <span class="tok-type">string</span>;
+  value: <span class="tok-type">string</span> | <span class="tok-type">Uint8Array</span>;
+  filename?: <span class="tok-type">string</span>;      <span class="tok-com">// its presence makes the part an attachment</span>
+  contentType?: <span class="tok-type">string</span>;
+}</code></pre>
+      <div class="callout">
+        Plain data <strong>keeps dialects inspectable and testable</strong>; the transport builds the real
+        <code>FormData</code> at the last moment, and removes any <code>content-type</code> so <code>fetch</code>
+        can generate the boundary.
+      </div>
+    </section>
+
+    <section id="asymmetries">
+      <h2>Known asymmetries</h2>
+      <p class="section-sub">Real divergences between OpenAI and Gemini, each captured in a test fixture. These are the reason the IR looks the way it does — not hypotheticals.</p>
+      <table>
+        <thead><tr><th>What differs</th><th>How the IR handles it</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><strong>Tool call ids.</strong> OpenAI correlates by <code>tool_call_id</code>; Gemini has no ids at all and correlates by function name.</td>
+            <td><code>InputToolResult</code> carries <strong>both</strong>. Decoding Gemini fills <code>id</code> by matching the preceding call with the same name.</td>
+          </tr>
+          <tr>
+            <td><strong>Tool arguments.</strong> OpenAI sends a JSON <em>string</em>, Gemini a JSON <em>object</em>.</td>
+            <td><code>arguments</code> (parsed) <em>and</em> <code>raw_arguments</code> (verbatim). Parse-then-reserialise does not preserve key order, so an OpenAI → OpenAI round-trip would not be byte-exact.</td>
+          </tr>
+          <tr>
+            <td><strong>Finish reason on a tool call.</strong> OpenAI sets <code>tool_calls</code>; Gemini leaves <code>STOP</code>.</td>
+            <td>Dialects <strong>derive</strong> it by inspecting the parts, never by trusting the field.</td>
+          </tr>
+          <tr>
+            <td><strong>Refusals.</strong> OpenAI supplies refusal text; Gemini sends <code>finishReason: "SAFETY"</code> with no content at all.</td>
+            <td>The refusal fact lives in <code>finish_reason</code>; the <code>refusal</code> part is the optional extra. <code>output</code> can legitimately be empty.</td>
+          </tr>
+          <tr>
+            <td><strong>The assistant role.</strong> Gemini calls it <code>model</code>.</td>
+            <td>Normalised away — the IR has <code>assistant</code> only.</td>
+          </tr>
+          <tr>
+            <td><strong>Timestamps.</strong> Gemini sends none.</td>
+            <td><code>created_at</code> and <code>completed_at</code> are <code>number | null</code>. Nothing is invented to fill the gap.</td>
+          </tr>
+          <tr>
+            <td><strong>Token accounting.</strong> <code>prompt_tokens</code> vs <code>promptTokenCount</code>.</td>
+            <td>Normalised to <code>input_tokens</code> / <code>output_tokens</code> / <code>total_tokens</code>, all required and defaulting to <code>0</code> — providers omit fields rather than send zeros.</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="callout">
+        <strong>The IR is a superset of the wire, not an ergonomic simplification.</strong> If the pivot cannot
+        express something a format can, that something is lost forever on the way through the centre — even when
+        source and destination both supported it. That is exactly how v0.1 failed, with a 6-field request type.
+        Ergonomics belong to the <code>Helix</code> class.
+      </div>
+    </section>
+  </main>
+</div>
+</div>
+
+<footer>
+  <div class="wrap">
+    <div>Built by <a class="footer-brand" href="https://axium-lab.com">Axium</a> — the Zero Trust AI gateway.</div>
+    <div class="footer-links">
+      <a href="index.html">Get started</a>
+      <a href="sdk.html">SDK</a>
+      <a href="transports.html">Transports</a>
+      <a href="dialects.html">Dialects</a>
+      <a href="reference.html">Reference</a>
+      <a href="https://github.com/axium-lab/helix">GitHub</a>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Using the SDK — Helix</title>
+<meta name="description" content="The Helix class: responses, streaming, files, models, connection checks, error handling and fidelity warnings." />
+<meta name="theme-color" content="#0b0e14" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%235b7cfa'/><text x='16' y='23' font-family='monospace' font-size='15' font-weight='700' fill='%23ffffff' text-anchor='middle'>Hx</text></svg>" />
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<div class="wrap">
+  <nav>
+    <div class="brand"><a href="index.html">axium<span>/</span>helix</a></div>
+    <div class="nav-links">
+      <a href="index.html">Get started</a>
+      <a class="active" href="sdk.html">SDK</a>
+      <a href="transports.html">Transports</a>
+      <a href="dialects.html">Dialects</a>
+      <a href="reference.html">Reference</a>
+      <a class="gh" href="https://github.com/axium-lab/helix">GitHub ↗</a>
+    </div>
+  </nav>
+</div>
+
+<header>
+  <div class="wrap">
+    <span class="eyebrow">Guide</span>
+    <h1>Using the SDK</h1>
+    <p class="sub">
+      <code>Helix</code> is the receptionist: it pairs a translator with a courier and exposes convenient
+      methods. Inside, always the same four steps — encode the request, prepare it, send it, decode the
+      response. If anything fails, it becomes a <code>HelixError</code>.
+    </p>
+  </div>
+</header>
+
+<div class="wrap">
+<div class="layout">
+  <aside class="toc">
+    <p class="toc-title">On this page</p>
+    <p class="toc-group">Setup</p>
+    <ul>
+      <li><a href="#construct">Constructing</a></li>
+      <li><a href="#capabilities">Capabilities</a></li>
+    </ul>
+    <p class="toc-group">Resources</p>
+    <ul>
+      <li><a href="#responses">responses</a></li>
+      <li><a href="#streaming">Streaming</a></li>
+      <li><a href="#files">files</a></li>
+      <li><a href="#models">models</a></li>
+      <li><a href="#test">test</a></li>
+    </ul>
+    <p class="toc-group">Behaviour</p>
+    <ul>
+      <li><a href="#errors">Error handling</a></li>
+      <li><a href="#warnings">Fidelity warnings</a></li>
+      <li><a href="#extending">Extending Helix</a></li>
+    </ul>
+  </aside>
+
+  <main>
+    <section id="construct">
+      <h2>Constructing</h2>
+      <p class="section-sub">One required field. The dialect is resolved from <code>transport.dialect</code>, which is the entire coupling between the two axes.</p>
+<pre><code><span class="tok-key">import</span> { Helix, OpenAITransport } <span class="tok-key">from</span> <span class="tok-str">'@axium-lab/helix'</span>;
+
+<span class="tok-key">const</span> helix = <span class="tok-key">new</span> <span class="tok-fn">Helix</span>({
+  transport: <span class="tok-key">new</span> <span class="tok-fn">OpenAITransport</span>({ apiKey }),
+  encodeOptions: { onUnsupported: <span class="tok-str">'warn'</span> },
+  <span class="tok-fn">onWarning</span>: (warnings) =&gt; warnings.<span class="tok-fn">forEach</span>((w) =&gt; logger.<span class="tok-fn">warn</span>(w.message)),
+});</code></pre>
+      <table>
+        <thead><tr><th>Field</th><th>Type</th><th>Meaning</th></tr></thead>
+        <tbody>
+          <tr><td><code>transport</code></td><td><code>Transport</code></td><td><strong>Required.</strong> Where requests go and how to authenticate.</td></tr>
+          <tr><td><code>dialect</code></td><td><code>Dialect</code></td><td>Resolved from <code>transport.dialect</code> when omitted, which is the normal case. Pass one explicitly only to use a dialect that is not in the built-in registry.</td></tr>
+          <tr><td><code>encodeOptions</code></td><td><code>EncodeOptions</code></td><td>Policy for parameters the target cannot express. Defaults to warning.</td></tr>
+          <tr><td><code>onWarning</code></td><td><code>(w: HelixWarning[]) =&gt; void</code></td><td>Called when encoding drops or alters something.</td></tr>
+        </tbody>
+      </table>
+      <p>Four resources hang off the instance, plus two properties:</p>
+<pre><code><span class="tok-key">class</span> <span class="tok-type">Helix</span> {
+  <span class="tok-key">readonly</span> responses: <span class="tok-type">Responses</span>;
+  <span class="tok-key">readonly</span> files: <span class="tok-type">Files</span>;
+  <span class="tok-key">readonly</span> models: <span class="tok-type">Models</span>;
+  <span class="tok-key">readonly</span> test: <span class="tok-type">Test</span>;
+
+  <span class="tok-key">readonly</span> transport: <span class="tok-type">Transport</span>;
+  <span class="tok-key">readonly</span> dialect: <span class="tok-type">Dialect</span>;
+  <span class="tok-key">get</span> capabilities(): <span class="tok-type">Capabilities</span>;
+}</code></pre>
+      <div class="callout">
+        Resolving the dialect <strong>throws rather than defaulting</strong> when a transport names a wire format
+        with no built-in translator. A wrong guess would produce requests a provider rejects for reasons that
+        look like a bug in the caller's code.
+      </div>
+    </section>
+
+    <section id="capabilities">
+      <h2>Capabilities</h2>
+      <p class="section-sub">What the <em>endpoint</em> can do. Synchronous, spends no network — which is the point: a proxy can answer "this provider does not support files" immediately instead of forwarding a request that will fail upstream.</p>
+<pre><code><span class="tok-key">if</span> (helix.capabilities.files) {
+  <span class="tok-key">await</span> helix.files.<span class="tok-fn">create</span>({ file, filename: <span class="tok-str">'note.txt'</span> });
+}</code></pre>
+      <table>
+        <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+        <tbody>
+          <tr><td><code>streaming</code></td><td>Can serve incremental responses.</td></tr>
+          <tr><td><code>files</code></td><td>Has a files API — directly or emulated.</td></tr>
+          <tr><td><code>models</code></td><td>Can enumerate models. Azure can, but through a different endpoint.</td></tr>
+          <tr><td><code>tools</code></td><td>Accepts tool/function definitions.</td></tr>
+        </tbody>
+      </table>
+      <div class="callout">
+        These describe the <strong>endpoint, not the model</strong>. Whether <code>gemini-3.6-flash</code> supports
+        tools is a model question and belongs to <code>models.get</code>; whether the endpoint implements a files
+        API at all is this.
+      </div>
+    </section>
+
+    <section id="responses">
+      <h2><code>helix.responses</code></h2>
+      <p class="section-sub">Generating text. <code>create</code> is the call for 90 % of cases; <code>stream</code> is the same request with the pieces delivered as they arrive.</p>
+      <table>
+        <thead><tr><th>Method</th><th>Returns</th><th>Notes</th></tr></thead>
+        <tbody>
+          <tr><td><code>create(params)</code></td><td><code>Promise&lt;HelixResponse&gt;</code></td><td>Sends and waits for the complete response.</td></tr>
+          <tr><td><code>stream(params)</code></td><td><code>AsyncIterable&lt;HelixEvent&gt;</code></td><td><strong>Not async.</strong> Returns an iterable immediately; the request goes out on iteration.</td></tr>
+        </tbody>
+      </table>
+      <p>A full request, with tools and a JSON schema:</p>
+<pre><code><span class="tok-key">const</span> res = <span class="tok-key">await</span> helix.responses.<span class="tok-fn">create</span>({
+  model: <span class="tok-str">'gpt-4o-mini'</span>,
+  instructions: <span class="tok-str">'Be concise.'</span>,
+  input: [
+    { role: <span class="tok-str">'user'</span>, content: [{ type: <span class="tok-str">'input_text'</span>, text: <span class="tok-str">"What's the weather in Valencia?"</span> }] },
+  ],
+  tools: [
+    {
+      type: <span class="tok-str">'function'</span>,
+      name: <span class="tok-str">'get_weather'</span>,
+      description: <span class="tok-str">'Current weather for a city.'</span>,
+      parameters: {
+        type: <span class="tok-str">'object'</span>,
+        properties: { city: { type: <span class="tok-str">'string'</span> } },
+        required: [<span class="tok-str">'city'</span>],
+      },
+    },
+  ],
+  temperature: <span class="tok-num">0.5</span>,
+  max_output_tokens: <span class="tok-num">256</span>,
+});</code></pre>
+      <p>What comes back is normalised, whichever provider answered:</p>
+<pre><code>res.output_text        <span class="tok-com">// 'It is sunny in Valencia.'</span>
+res.status             <span class="tok-com">// 'completed' | 'incomplete' | 'in_progress' | 'failed'</span>
+res.finish_reason      <span class="tok-com">// 'end_turn' | 'tool_use' | 'max_tokens' | … | null</span>
+res.usage.total_tokens <span class="tok-com">// number</span>
+res.metadata.provider  <span class="tok-com">// 'openai'</span>
+res.metadata.raw       <span class="tok-com">// the untouched provider payload</span></code></pre>
+      <div class="callout">
+        <code>finish_reason</code> is <strong>derived, never trusted</strong>: OpenAI reports a tool call as
+        <code>tool_calls</code> while Gemini reports the identical event as <code>STOP</code>, and
+        <code>/v1/responses</code> sends no finish reason at all.
+      </div>
+      <p>Replaying a tool call is a <strong>move, not a conversion</strong>: <code>OutputToolCall</code> is field-for-field identical to <code>InputToolCall</code>, so it goes straight back into the next request.</p>
+<pre><code><span class="tok-key">const</span> call = res.output[<span class="tok-num">0</span>].content[<span class="tok-num">0</span>];   <span class="tok-com">// OutputToolCall — { type: 'tool_call', id, name, arguments }</span>
+
+<span class="tok-key">const</span> next = <span class="tok-key">await</span> helix.responses.<span class="tok-fn">create</span>({
+  ...params,
+  input: [
+    ...params.input,
+    { role: <span class="tok-str">'assistant'</span>, content: [call] },
+    {
+      role: <span class="tok-str">'user'</span>,
+      content: [
+        {
+          type: <span class="tok-str">'tool_result'</span>,
+          tool_call_id: call.id,
+          name: call.name,          <span class="tok-com">// Gemini correlates by name, OpenAI by id — send both</span>
+          content: { tempC: <span class="tok-num">29</span> },
+        },
+      ],
+    },
+  ],
+});</code></pre>
+      <div class="callout">
+        <strong>There is no <code>tool</code> role in the IR</strong>, even though OpenAI has one. A tool result is a
+        content part here, which makes the role redundant — and it is the shape 2 of the 3 dialects already use
+        (Anthropic puts <code>tool_result</code> in a <code>user</code> message, Gemini puts
+        <code>functionResponse</code> in a <code>user</code> part). The <code>openai</code> dialect splits them back
+        out into <code>role: "tool"</code> messages when encoding.
+      </div>
+    </section>
+
+    <section id="streaming">
+      <h2>Streaming</h2>
+      <p class="section-sub">Seven event types, identical across providers. A <code>HelixResponse</code> is the final result; a <code>HelixEvent</code> is a crumb along the way.</p>
+<pre><code><span class="tok-key">for await</span> (<span class="tok-key">const</span> event <span class="tok-key">of</span> helix.responses.<span class="tok-fn">stream</span>(params)) {
+  <span class="tok-key">switch</span> (event.type) {
+    <span class="tok-key">case</span> <span class="tok-str">'content.delta'</span>:
+      <span class="tok-key">if</span> (event.delta.type === <span class="tok-str">'text'</span>) process.stdout.<span class="tok-fn">write</span>(event.delta.text);
+      <span class="tok-key">break</span>;
+    <span class="tok-key">case</span> <span class="tok-str">'response.done'</span>:
+      console.<span class="tok-fn">log</span>(event.response.usage);
+      <span class="tok-key">break</span>;
+    <span class="tok-key">case</span> <span class="tok-str">'error'</span>:
+      logger.<span class="tok-fn">error</span>(event.error);   <span class="tok-com">// an event, not a throw</span>
+      <span class="tok-key">break</span>;
+  }
+}</code></pre>
+      <table>
+        <thead><tr><th>Event</th><th>Carries</th></tr></thead>
+        <tbody>
+          <tr><td><code>response.start</code></td><td><code>id</code>, <code>model</code>, <code>created_at</code></td></tr>
+          <tr><td><code>content.start</code></td><td>the opening <code>part</code>, plus its indices</td></tr>
+          <tr><td><code>content.delta</code></td><td>a <code>text</code>, <code>reasoning</code> or <code>tool_arguments</code> fragment</td></tr>
+          <tr><td><code>content.stop</code></td><td>indices only — the block closed</td></tr>
+          <tr><td><code>response.delta</code></td><td><code>finish_reason</code> and/or <code>usage</code></td></tr>
+          <tr><td><code>response.done</code></td><td>the assembled <code>HelixResponse</code></td></tr>
+          <tr><td><code>error</code></td><td>a <code>HelixError</code></td></tr>
+        </tbody>
+      </table>
+      <div class="callout">
+        <strong>A mid-stream failure is an <code>error</code> event, not a thrown exception.</strong> The consumer
+        may already have rendered half an answer, and throwing would discard that context.
+      </div>
+      <div class="callout warn">
+        <strong><code>tool_arguments</code> fragments are not valid JSON on their own</strong> — concatenate before
+        parsing. OpenAI streams them in pieces (<code>{"city"</code>, <code>:"Val</code>, <code>encia"}</code>);
+        Gemini sends them whole, so its encoder buffers until the block closes and its decoder emits a single delta.
+      </div>
+
+      <h3>Draining a stream back into one response</h3>
+      <p><code>eventsToResponse</code> does the assembly — and shows that <code>create</code> is just <code>stream</code> drained to its end.</p>
+<pre><code><span class="tok-key">import</span> { eventsToResponse } <span class="tok-key">from</span> <span class="tok-str">'@axium-lab/helix'</span>;
+
+<span class="tok-key">const</span> res = <span class="tok-key">await</span> <span class="tok-fn">eventsToResponse</span>(helix.responses.<span class="tok-fn">stream</span>(params), <span class="tok-str">'openai'</span>);</code></pre>
+      <p>For progressive rendering, drive the accumulator yourself — <code>build()</code> is callable mid-stream and does not consume the buffers:</p>
+<pre><code><span class="tok-key">import</span> { ResponseAccumulator } <span class="tok-key">from</span> <span class="tok-str">'@axium-lab/helix'</span>;
+
+<span class="tok-key">const</span> acc = <span class="tok-key">new</span> <span class="tok-fn">ResponseAccumulator</span>(<span class="tok-str">'openai'</span>);
+
+<span class="tok-key">for await</span> (<span class="tok-key">const</span> event <span class="tok-key">of</span> helix.responses.<span class="tok-fn">stream</span>(params)) {
+  acc.<span class="tok-fn">push</span>(event);
+  <span class="tok-fn">render</span>(acc.<span class="tok-fn">build</span>().output_text);
+}</code></pre>
+    </section>
+
+    <section id="files">
+      <h2><code>helix.files</code></h2>
+      <p class="section-sub">The resource where providers diverge most, and the divergence is not cosmetic. Upload returns a record with an <code>id</code>; that <code>id</code> is what you later reference in a request so the model can read it.</p>
+<pre><code><span class="tok-key">import</span> { readFile } <span class="tok-key">from</span> <span class="tok-str">'node:fs/promises'</span>;
+
+<span class="tok-key">const</span> file = <span class="tok-key">await</span> helix.files.<span class="tok-fn">create</span>({
+  file: <span class="tok-key">await</span> <span class="tok-fn">readFile</span>(<span class="tok-str">'./quarterly-report.pdf'</span>),
+  filename: <span class="tok-str">'quarterly-report.pdf'</span>,
+  mime_type: <span class="tok-str">'application/pdf'</span>,
+  purpose: <span class="tok-str">'user_data'</span>,
+});
+
+<span class="tok-key">await</span> helix.files.<span class="tok-fn">get</span>(file.id);
+<span class="tok-key">await</span> helix.files.<span class="tok-fn">list</span>();
+<span class="tok-key">await</span> helix.files.<span class="tok-fn">delete</span>(file.id);   <span class="tok-com">// { id, deleted: true }</span></code></pre>
+      <p>Then reference it from a request:</p>
+<pre><code>input: [
+  {
+    role: <span class="tok-str">'user'</span>,
+    content: [
+      { type: <span class="tok-str">'input_file'</span>, file_id: file.id, mime_type: <span class="tok-str">'application/pdf'</span> },
+      { type: <span class="tok-str">'input_text'</span>, text: <span class="tok-str">'Summarise this.'</span> },
+    ],
+  },
+]</code></pre>
+      <table>
+        <thead><tr><th>Param</th><th>Type</th><th>Honoured by</th></tr></thead>
+        <tbody>
+          <tr><td><code>file</code></td><td><code>Uint8Array | string</code></td><td>All. Bytes plus a name, not a browser <code>File</code> — this package targets Node, where callers usually have a buffer and a path.</td></tr>
+          <tr><td><code>filename</code></td><td><code>string</code></td><td>All. <strong>Required.</strong></td></tr>
+          <tr><td><code>mime_type</code></td><td><code>string</code></td><td>Required by Gemini for inline data; OpenAI infers it.</td></tr>
+          <tr><td><code>purpose</code></td><td><code>HelixFilePurpose</code></td><td>OpenAI and Azure. Accepted and silently ignored by Gemini.</td></tr>
+          <tr><td><code>expires_after</code></td><td><code>{ seconds: number }</code></td><td>OpenAI only. Gemini's retention is fixed at 48 h.</td></tr>
+        </tbody>
+      </table>
+      <div class="callout">
+        <strong><code>id</code> is opaque and code must never parse it.</strong> It is <code>file-…</code> on OpenAI,
+        <code>files/…</code> on Gemini, <code>gs://bucket/object</code> on Vertex — the shape depends on the endpoint.
+      </div>
+      <div class="callout warn">
+        <strong><code>status</code> is real, not defensive.</strong> Gemini processes uploads asynchronously and a
+        file is unusable until it settles: <code>processing</code> → <code>ready</code> | <code>failed</code>.
+        Uploads are also held in memory — there is no streaming upload, and Gemini's single-chunk limit is around 20 MB.
+      </div>
+    </section>
+
+    <section id="models">
+      <h2><code>helix.models</code></h2>
+      <p class="section-sub">Normalised across providers, with the bare id — <code>gemini-3.6-flash</code>, not <code>models/gemini-3.6-flash</code> — so it is comparable.</p>
+<pre><code><span class="tok-key">const</span> models = <span class="tok-key">await</span> helix.models.<span class="tok-fn">list</span>();   <span class="tok-com">// in the provider's own order, deliberately not sorted</span>
+<span class="tok-key">const</span> one    = <span class="tok-key">await</span> helix.models.<span class="tok-fn">get</span>(<span class="tok-str">'gpt-4o-mini'</span>);
+
+one.id               <span class="tok-com">// 'gpt-4o-mini'</span>
+one.context_window   <span class="tok-com">// number | undefined — Gemini reports it, OpenAI does not</span>
+one.created_at       <span class="tok-com">// number | null — null on Gemini, which sends no date</span>
+one.owned_by         <span class="tok-com">// string | undefined</span></code></pre>
+      <p>Optional fields are optional on purpose: half the providers do not supply them, and inferring one would be a guess presented as fact.</p>
+    </section>
+
+    <section id="test">
+      <h2><code>helix.test</code></h2>
+      <p class="section-sub">One method, and the useful property is what it does <em>not</em> do.</p>
+<pre><code><span class="tok-key">const</span> ok = <span class="tok-key">await</span> helix.test.<span class="tok-fn">connection</span>();   <span class="tok-com">// true | false — never throws</span></code></pre>
+      <div class="callout">
+        Uses the model route: <strong>no tokens generated, nothing billed</strong>. And it never throws — including
+        for an unroutable host — so it can sit inside a health check without a <code>try</code>.
+      </div>
+    </section>
+
+    <section id="errors">
+      <h2>Error handling</h2>
+      <p class="section-sub">Every failure from every provider ends up as one <code>HelixError</code>. That normalisation is the single point <code>Helix.guard</code> exists for — a consumer's <code>catch</code> only ever has one shape to handle.</p>
+<pre><code><span class="tok-key">import</span> { isHelixError } <span class="tok-key">from</span> <span class="tok-str">'@axium-lab/helix'</span>;
+
+<span class="tok-key">try</span> {
+  <span class="tok-key">await</span> helix.responses.<span class="tok-fn">create</span>(params);
+} <span class="tok-key">catch</span> (err) {
+  <span class="tok-key">if</span> (!<span class="tok-fn">isHelixError</span>(err)) <span class="tok-key">throw</span> err;
+
+  err.category     <span class="tok-com">// 'rate_limit'</span>
+  err.httpStatus   <span class="tok-com">// 429 — always a number, forwardable as-is</span>
+  err.provider     <span class="tok-com">// 'openai'</span>
+  err.retryable    <span class="tok-com">// true</span>
+  err.requestId    <span class="tok-com">// string | undefined</span>
+  err.meta         <span class="tok-com">// the raw provider body</span>
+}</code></pre>
+      <table>
+        <thead><tr><th>Category</th><th>Typical status</th><th>Retryable</th></tr></thead>
+        <tbody>
+          <tr><td><code>auth_error</code></td><td><span class="badge soon">401</span></td><td><span class="badge no">no</span></td></tr>
+          <tr><td><code>permission_denied</code></td><td><span class="badge soon">403</span></td><td><span class="badge no">no</span></td></tr>
+          <tr><td><code>not_found</code></td><td><span class="badge soon">404</span></td><td><span class="badge no">no</span></td></tr>
+          <tr><td><code>invalid_request</code></td><td><span class="badge soon">400</span></td><td><span class="badge no">no</span></td></tr>
+          <tr><td><code>content_filter</code></td><td><span class="badge soon">400</span></td><td><span class="badge no">no</span></td></tr>
+          <tr><td><code>rate_limit</code></td><td><span class="badge soon">429</span></td><td><span class="badge ok">yes</span></td></tr>
+          <tr><td><code>quota_exceeded</code></td><td><span class="badge soon">429</span></td><td><span class="badge no">no</span></td></tr>
+          <tr><td><code>server_error</code></td><td><span class="badge soon">500</span></td><td><span class="badge ok">yes</span></td></tr>
+          <tr><td><code>timeout</code></td><td><span class="badge soon">504</span></td><td><span class="badge ok">yes</span></td></tr>
+          <tr><td><code>connection_error</code></td><td><span class="badge soon">502</span></td><td><span class="badge ok">yes</span></td></tr>
+          <tr><td><code>unknown</code></td><td><span class="badge soon">500</span></td><td><span class="badge no">no</span></td></tr>
+        </tbody>
+      </table>
+      <div class="callout">
+        <strong><code>httpStatus</code> is never <code>undefined</code>.</strong> With no HTTP response it falls back
+        to <code>502</code> for <code>connection_error</code>, <code>504</code> for <code>timeout</code> and the
+        category's own status otherwise, so it stays forwardable straight to a client.
+      </div>
+      <div class="callout">
+        <strong>Classification is by status, not by the provider's own label.</strong> A real OpenAI 401 body says
+        <code>type: "invalid_request_error"</code> for a bad key — trusting <code>type</code> would file it as a bad
+        request. And Google reports an invalid API key as HTTP <strong>400</strong> <code>INVALID_ARGUMENT</code>, with
+        the truth only in <code>details[].reason</code>; Helix still reports <code>auth_error</code>, keeping
+        <code>httpStatus: 400</code>.
+      </div>
+      <div class="callout">
+        <code>isHelixError</code> checks a <code>Symbol.for</code> brand rather than using <code>instanceof</code>, so it
+        still works when a consumer ends up with two copies of the package.
+      </div>
+    </section>
+
+    <section id="warnings">
+      <h2>Fidelity warnings</h2>
+      <p class="section-sub">Not every parameter survives every provider. Helix reports the loss rather than swallowing it.</p>
+<pre><code><span class="tok-key">const</span> helix = <span class="tok-key">new</span> <span class="tok-fn">Helix</span>({
+  transport,
+  encodeOptions: { onUnsupported: <span class="tok-str">'warn'</span> },   <span class="tok-com">// 'ignore' | 'warn' | 'throw' — default 'warn'</span>
+  <span class="tok-fn">onWarning</span>: (warnings) =&gt; {
+    <span class="tok-key">for</span> (<span class="tok-key">const</span> w <span class="tok-key">of</span> warnings) logger.<span class="tok-fn">warn</span>({ code: w.code, param: w.param }, w.message);
+  },
+});</code></pre>
+      <table>
+        <thead><tr><th>Code</th><th>Real case it reports</th></tr></thead>
+        <tbody>
+          <tr><td><code>unsupported_param</code></td><td><code>top_k</code> going to OpenAI; <code>parallel_tool_calls</code> going to Gemini; <code>expires_after</code> going to Gemini Files</td></tr>
+          <tr><td><code>unsupported_content</code></td><td>a content part the target dialect cannot express</td></tr>
+          <tr><td><code>lossy_conversion</code></td><td>JSON Schema keys Gemini rejects — including <code>additionalProperties</code>, which OpenAI's own structured-output documentation recommends</td></tr>
+          <tr><td><code>dropped_passthrough</code></td><td>provider extras carried in <code>passthrough</code> that the target does not accept</td></tr>
+        </tbody>
+      </table>
+      <div class="callout">
+        Warnings are <strong>opt-in rather than thrown</strong>, because passing one params object to several
+        providers is a legitimate use of this SDK, and one of them not supporting <code>top_k</code> should not be
+        fatal. Set <code>onUnsupported: 'throw'</code> if for your application it should be.
+      </div>
+    </section>
+
+    <section id="extending">
+      <h2>Extending <code>Helix</code></h2>
+      <p class="section-sub"><code>guard</code> is <code>protected</code> on purpose: the single point where anything thrown becomes a <code>HelixError</code>, so a subclass can wrap every call at once.</p>
+<pre><code><span class="tok-key">class</span> <span class="tok-type">AxiumHelix</span> <span class="tok-key">extends</span> <span class="tok-type">Helix</span> {
+  <span class="tok-key">protected override async</span> guard&lt;T&gt;(fn: () =&gt; <span class="tok-type">Promise</span>&lt;T&gt;): <span class="tok-type">Promise</span>&lt;T&gt; {
+    <span class="tok-com">// telemetry, caching, retries…</span>
+    <span class="tok-key">return super</span>.<span class="tok-fn">guard</span>(fn);
+  }
+}</code></pre>
+      <p>This is why <code>Helix</code> is a class rather than a factory: error mapping lives in a single inherited method instead of wrapping each resource by hand, and the parent project adds behaviour without Helix knowing.</p>
+    </section>
+  </main>
+</div>
+</div>
+
+<footer>
+  <div class="wrap">
+    <div>Built by <a class="footer-brand" href="https://axium-lab.com">Axium</a> — the Zero Trust AI gateway.</div>
+    <div class="footer-links">
+      <a href="index.html">Get started</a>
+      <a href="sdk.html">SDK</a>
+      <a href="transports.html">Transports</a>
+      <a href="dialects.html">Dialects</a>
+      <a href="reference.html">Reference</a>
+      <a href="https://github.com/axium-lab/helix">GitHub</a>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

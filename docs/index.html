@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Helix — dialect translation across LLM providers</title>
+<meta name="description" content="Helix translates between LLM wire formats and ships a provider-agnostic SDK. One npm package, no server, zero runtime dependencies." />
+<meta name="theme-color" content="#0b0e14" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%235b7cfa'/><text x='16' y='23' font-family='monospace' font-size='15' font-weight='700' fill='%23ffffff' text-anchor='middle'>Hx</text></svg>" />
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<div class="wrap">
+  <nav>
+    <div class="brand"><a href="index.html">axium<span>/</span>helix</a></div>
+    <div class="nav-links">
+      <a class="active" href="index.html">Get started</a>
+      <a href="sdk.html">SDK</a>
+      <a href="transports.html">Transports</a>
+      <a href="dialects.html">Dialects</a>
+      <a href="reference.html">Reference</a>
+      <a class="gh" href="https://github.com/axium-lab/helix">GitHub ↗</a>
+    </div>
+  </nav>
+</div>
+
+<header>
+  <div class="wrap">
+    <span class="eyebrow">v0.2.0 · documentation</span>
+    <h1>Helix</h1>
+    <p class="sub">
+      Translation between LLM wire formats, plus a provider-agnostic SDK.
+      A single npm package with no server and no process of its own — it gets imported.
+      Two use cases from one engine, and zero runtime dependencies.
+    </p>
+  </div>
+</header>
+
+<div class="wrap">
+<div class="layout">
+  <aside class="toc">
+    <p class="toc-title">On this page</p>
+    <p class="toc-group">Start</p>
+    <ul>
+      <li><a href="#what">What it is</a></li>
+      <li><a href="#install">Install</a></li>
+      <li><a href="#quickstart">Quick start</a></li>
+      <li><a href="#proxy">As a translator</a></li>
+    </ul>
+    <p class="toc-group">Guides</p>
+    <ul>
+      <li><a href="sdk.html">Using the SDK</a></li>
+      <li><a href="transports.html">Transports</a></li>
+      <li><a href="dialects.html">Dialects</a></li>
+      <li><a href="reference.html">Type reference</a></li>
+    </ul>
+    <p class="toc-group">Reference</p>
+    <ul>
+      <li><a href="#support">Support matrix</a></li>
+      <li><a href="#limits">Known limitations</a></li>
+      <li><a href="#design">Design in one page</a></li>
+    </ul>
+  </aside>
+
+  <main>
+    <section id="what">
+      <h2>What it is</h2>
+      <p class="section-sub">Two products, one engine walked in opposite directions.</p>
+      <table>
+        <thead><tr><th>Use case</th><th>What you import</th><th>What it does</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><strong>Provider-agnostic SDK</strong></td>
+            <td><code>Helix</code>, <code>transports</code></td>
+            <td>One request shape for every provider. Swapping the transport is the only edit needed to talk to a different one.</td>
+          </tr>
+          <tr>
+            <td><strong>Dialect translation</strong></td>
+            <td><code>dialects</code></td>
+            <td>Convert a request in one provider's format into another's, and the response back. <strong>Axium</strong> mounts these on HTTP routes; Helix exposes no server.</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="callout">
+        <strong>The distinction that makes it work.</strong> A <strong>dialect</strong> knows wire formats
+        and never touches the network. A <strong>transport</strong> knows URLs and credentials and never reads
+        a payload. Which is why <code>azure</code> is not a provider but an endpoint speaking the
+        <code>openai</code> dialect — and why adding it required no translation code at all.
+      </div>
+    </section>
+
+    <section id="install">
+      <h2>Install</h2>
+      <p class="section-sub">Published to the GitHub Packages registry under the <code>@axium-lab</code> scope, with restricted access. Node 22 or newer; ESM and CJS builds both ship.</p>
+<pre><code><span class="tok-com"># .npmrc — point the scope at GitHub Packages</span>
+@axium-lab:registry=https://npm.pkg.github.com
+
+<span class="tok-com"># then</span>
+npm install @axium-lab/helix</code></pre>
+      <table>
+        <thead><tr><th>Entry point</th><th>Contents</th></tr></thead>
+        <tbody>
+          <tr><td><code>@axium-lab/helix</code></td><td>Everything: SDK, dialects, transports, core types</td></tr>
+          <tr><td><code>@axium-lab/helix/dialects</code></td><td>The translators only — the better import for a proxy</td></tr>
+          <tr><td><code>@axium-lab/helix/transports</code></td><td>The couriers only</td></tr>
+          <tr><td><code>@axium-lab/helix/core</code></td><td>The IR and error types, no runtime weight</td></tr>
+        </tbody>
+      </table>
+      <div class="callout">
+        <strong>No runtime dependencies.</strong> <code>package.json</code> declares none. The provider SDKs are
+        devDependencies used through <code>import type</code> only, to type foreign wire formats without shipping
+        them — enforced by <code>verbatimModuleSyntax</code> and verified at build time by
+        <code>scripts/check-dist.mjs</code>, which fails the build if any of them reaches the emitted
+        <code>.d.ts</code>. A leaked type would turn a devDependency into a peer dependency for every consumer,
+        and TypeScript gives no warning about it.
+      </div>
+    </section>
+
+    <section id="quickstart">
+      <h2>Quick start</h2>
+      <p class="section-sub">The SDK path. Build a <code>Helix</code> around a transport and call a resource — the request is encoded, sent, and decoded back into the IR without you seeing any of it.</p>
+<pre><code><span class="tok-key">import</span> { Helix, OpenAITransport } <span class="tok-key">from</span> <span class="tok-str">'@axium-lab/helix'</span>;
+
+<span class="tok-key">const</span> helix = <span class="tok-key">new</span> <span class="tok-fn">Helix</span>({
+  transport: <span class="tok-key">new</span> <span class="tok-fn">OpenAITransport</span>({ apiKey: process.env.OPENAI_API_KEY! }),
+});
+
+<span class="tok-key">const</span> res = <span class="tok-key">await</span> helix.responses.<span class="tok-fn">create</span>({
+  model: <span class="tok-str">'gpt-4o-mini'</span>,
+  instructions: <span class="tok-str">'Be concise.'</span>,
+  input: [{ role: <span class="tok-str">'user'</span>, content: [{ type: <span class="tok-str">'input_text'</span>, text: <span class="tok-str">'Hello.'</span> }] }],
+});
+
+console.<span class="tok-fn">log</span>(res.output_text);</code></pre>
+      <p>The same params object, sent to Gemini. Only the transport and the model name change:</p>
+<pre><code><span class="tok-key">import</span> { Helix, GeminiTransport } <span class="tok-key">from</span> <span class="tok-str">'@axium-lab/helix'</span>;
+
+<span class="tok-key">const</span> helix = <span class="tok-key">new</span> <span class="tok-fn">Helix</span>({
+  transport: <span class="tok-key">new</span> <span class="tok-fn">GeminiTransport</span>({ apiKey: process.env.GEMINI_API_KEY! }),
+});
+
+<span class="tok-key">const</span> res = <span class="tok-key">await</span> helix.responses.<span class="tok-fn">create</span>({ ...params, model: <span class="tok-str">'gemini-3.6-flash'</span> });</code></pre>
+      <div class="callout">
+        <strong>Model names are not translated.</strong> Sending an OpenAI request to Gemini produces a
+        Gemini-shaped call for <code>gpt-4o-mini</code>. Choosing an equivalent model is a policy decision and
+        belongs to the caller.
+      </div>
+      <p>Try it against no real key at all — <a href="https://llm-mock.dev/api.html">llm-mock</a> is an OpenAI-shaped endpoint like any other:</p>
+<pre><code><span class="tok-key">import</span> { Helix, OpenAICompatibleTransport } <span class="tok-key">from</span> <span class="tok-str">'@axium-lab/helix'</span>;
+
+<span class="tok-key">const</span> helix = <span class="tok-key">new</span> <span class="tok-fn">Helix</span>({
+  transport: <span class="tok-key">new</span> <span class="tok-fn">OpenAICompatibleTransport</span>({
+    baseUrl: <span class="tok-str">'https://api.llm-mock.dev/openai/v1'</span>,
+    apiKey: <span class="tok-str">'sk-mock-key-01'</span>,
+  }),
+});</code></pre>
+      <p>Keep going in <a href="sdk.html">Using the SDK</a>.</p>
+    </section>
+
+    <section id="proxy">
+      <h2>As a translator</h2>
+      <p class="section-sub">The other direction. No <code>Helix</code> instance involved — five lines that take a client request in one dialect and answer it from a provider speaking another.</p>
+<pre><code><span class="tok-key">import</span> { dialects } <span class="tok-key">from</span> <span class="tok-str">'@axium-lab/helix/dialects'</span>;
+
+<span class="tok-key">const</span> decoded  = dialects.openai.<span class="tok-fn">decodeRequest</span>(wireIn);        <span class="tok-com">// client speaks OpenAI</span>
+<span class="tok-key">const</span> { wire } = dialects.gemini.<span class="tok-fn">encodeRequest</span>(decoded);       <span class="tok-com">// provider speaks Gemini</span>
+<span class="tok-key">const</span> upstream = <span class="tok-key">await</span> transport.<span class="tok-fn">send</span>(wire);
+<span class="tok-key">const</span> ir       = dialects.gemini.<span class="tok-fn">decodeResponse</span>(upstream, decoded);
+<span class="tok-key">const</span> wireBack = dialects.openai.<span class="tok-fn">encodeResponse</span>(ir, decoded);  <span class="tok-com">// back to OpenAI</span></code></pre>
+      <p>Gemini's translator never learned that OpenAI exists. That is the whole design — and the reason it is <strong>N+M</strong> transformers instead of N×M. Full recipe in <a href="dialects.html">Dialects</a>.</p>
+    </section>
+
+    <section id="support">
+      <h2>Support matrix</h2>
+      <p class="section-sub">The honest version. Nothing below is aspirational — every ✅ is exercised by the test suite, and most of it against a live server.</p>
+
+      <h3>Dialects</h3>
+      <table>
+        <thead><tr><th>Dialect</th><th>Status</th><th>Surfaces</th></tr></thead>
+        <tbody>
+          <tr><td><code>openai</code></td><td><span class="badge ok">✅ Complete</span></td><td><code>/v1/chat/completions</code> and <code>/v1/responses</code></td></tr>
+          <tr><td><code>gemini</code></td><td><span class="badge ok">✅ Complete</span></td><td><code>generateContent</code> and <code>streamGenerateContent</code></td></tr>
+          <tr><td><code>anthropic</code></td><td><span class="badge no">❌ Not implemented</span></td><td><span class="dash">—</span></td></tr>
+        </tbody>
+      </table>
+      <div class="callout">
+        Anthropic is not started. <code>dialects.anthropic</code> does not exist and <strong>will not compile</strong> —
+        the registry is typed as a partial record precisely so that a missing dialect is a compile error rather
+        than an <code>undefined</code> at runtime.
+      </div>
+
+      <h3>Endpoints</h3>
+      <div class="table-scroll">
+      <table>
+        <thead><tr><th>Transport</th><th>Dialect</th><th>Generation</th><th>Streaming</th><th>Models</th><th>Files</th></tr></thead>
+        <tbody>
+          <tr><td><code>OpenAITransport</code></td><td><code>openai</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td></tr>
+          <tr><td><code>AzureTransport</code></td><td><code>openai</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td></tr>
+          <tr><td><code>OpenAICompatibleTransport</code></td><td><code>openai</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge warn">⚠️</span></td><td><span class="badge warn">⚠️</span></td></tr>
+          <tr><td><code>GeminiTransport</code></td><td><code>gemini</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td></tr>
+          <tr><td>Vertex AI</td><td><code>gemini</code></td><td colspan="4"><span class="badge no">❌ Not implemented</span></td></tr>
+          <tr><td>Anthropic</td><td><code>anthropic</code></td><td colspan="4"><span class="badge no">❌ Not implemented</span></td></tr>
+          <tr><td>Bedrock</td><td><code>anthropic</code></td><td colspan="4"><span class="badge soon">Not planned</span></td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p><span class="badge warn">⚠️</span> <strong>OpenAI-compatible vendors</strong> (Groq, Ollama, OpenRouter, vLLM…) implement the generation surface reliably and the rest inconsistently. Declare what yours supports and <code>helix.capabilities</code> will report it truthfully — see <a href="transports.html#compatible">OpenAI-compatible</a>.</p>
+
+      <h3>Operations</h3>
+      <table>
+        <thead><tr><th>Operation</th><th>Status</th></tr></thead>
+        <tbody>
+          <tr><td><code>responses.create</code></td><td><span class="badge ok">✅ Supported</span></td></tr>
+          <tr><td><code>responses.stream</code></td><td><span class="badge ok">✅ Supported</span> — decoding and encoding, in both directions</td></tr>
+          <tr><td><code>models.list</code> / <code>models.get</code></td><td><span class="badge ok">✅ Supported</span></td></tr>
+          <tr><td><code>files.create</code> / <code>get</code> / <code>list</code> / <code>delete</code></td><td><span class="badge ok">✅ Supported</span></td></tr>
+          <tr><td><code>test.connection</code></td><td><span class="badge ok">✅ Supported</span></td></tr>
+          <tr><td><code>embeddings</code>, <code>batches</code>, <code>images</code>, <code>audio</code>, fine-tuning</td><td><span class="badge soon">Out of scope for v1</span></td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="limits">
+      <h2>Known limitations</h2>
+      <p class="section-sub">Three, stated up front rather than discovered in production.</p>
+      <table>
+        <thead><tr><th>Limitation</th><th>What it means for you</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><strong>File uploads are held in memory</strong></td>
+            <td><code>file</code> takes a <code>Uint8Array</code>; there is no streaming upload. Gemini's own limit for a single-chunk upload is around 20 MB.</td>
+          </tr>
+          <tr>
+            <td><strong>Model names are not translated</strong></td>
+            <td>Choosing an equivalent model across providers is a policy decision and belongs to the caller.</td>
+          </tr>
+          <tr>
+            <td><strong><code>HelixResponse</code> has no <code>passthrough</code></strong></td>
+            <td>Unlike requests, provider extras on a response (<code>system_fingerprint</code>, <code>logprobs</code>) survive only inside <code>metadata.raw</code>.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="design">
+      <h2>Design in one page</h2>
+      <p class="section-sub">Four pieces: a <strong>translator</strong> (dialect), a <strong>courier</strong> (transport), a <strong>common language</strong> (core) and a <strong>receptionist</strong> (<code>Helix</code>) that pairs translator with courier so the consumer thinks about neither.</p>
+      <table>
+        <thead><tr><th>Piece</th><th>Knows about</th><th>Knows nothing about</th><th>Touches network</th></tr></thead>
+        <tbody>
+          <tr><td><strong>core</strong></td><td>data shapes</td><td>everything else</td><td><span class="badge no">no</span></td></tr>
+          <tr><td><strong>dialects</strong></td><td>wire formats</td><td>URLs, credentials, other dialects</td><td><span class="badge no">no</span></td></tr>
+          <tr><td><strong>transports</strong></td><td>URLs, credentials</td><td>wire formats</td><td><span class="badge ok">yes</span></td></tr>
+          <tr><td><strong>Helix</strong></td><td>pairing the two</td><td><span class="dash">—</span></td><td>via transport</td></tr>
+        </tbody>
+      </table>
+      <p>Every dialect is a module with four functions, and each use case walks two of them:</p>
+      <table>
+        <thead><tr><th>Function</th><th>Direction</th><th>Translation (Axium)</th><th>SDK</th></tr></thead>
+        <tbody>
+          <tr><td><code>decodeRequest</code></td><td>wire <span class="arrow">→</span> IR</td><td><span class="badge ok">✅</span></td><td><span class="dash">—</span></td></tr>
+          <tr><td><code>encodeRequest</code></td><td>IR <span class="arrow">→</span> wire</td><td><span class="dash">—</span></td><td><span class="badge ok">✅</span></td></tr>
+          <tr><td><code>decodeResponse</code></td><td>wire <span class="arrow">→</span> IR</td><td><span class="dash">—</span></td><td><span class="badge ok">✅</span></td></tr>
+          <tr><td><code>encodeResponse</code></td><td>IR <span class="arrow">→</span> wire</td><td><span class="badge ok">✅</span></td><td><span class="dash">—</span></td></tr>
+        </tbody>
+      </table>
+      <div class="callout">
+        Because HTTP lives in Axium, all four are <strong>public API</strong>: breaking that contract is a
+        breaking change. The convention throughout is <strong>classes where there is state or configuration,
+        plain objects where things are pure functions</strong> — dialects hold no credentials, touch no network
+        and are deterministic, so there is nothing to instantiate.
+      </div>
+      <p>The two documented exceptions, both transports that must read a body: Azure needs the deployment name from <code>body.model</code> for its URL, and Gemini's file upload is a two-step resumable exchange. <strong>A third would mean the contract should grow multi-step operations rather than collect exceptions.</strong></p>
+    </section>
+  </main>
+</div>
+</div>
+
+<footer>
+  <div class="wrap">
+    <div>Built by <a class="footer-brand" href="https://axium-lab.com">Axium</a> — the Zero Trust AI gateway.</div>
+    <div class="footer-links">
+      <a href="index.html">Get started</a>
+      <a href="sdk.html">SDK</a>
+      <a href="transports.html">Transports</a>
+      <a href="dialects.html">Dialects</a>
+      <a href="reference.html">Reference</a>
+      <a href="https://github.com/axium-lab/helix">GitHub</a>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

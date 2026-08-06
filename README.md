@@ -104,7 +104,8 @@ const res = await helix.responses.create({
 Swapping the transport is the only edit needed to talk to a different provider.
 
 Full surface in [`API.md`](./API.md); the design explained in
-[`CONCEPTS.md`](./CONCEPTS.md).
+[`CONCEPTS.md`](./CONCEPTS.md). Both are also published as a browsable site under
+[`docs/`](./docs) — open `docs/index.html`.
 
 ---
 
