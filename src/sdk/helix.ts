@@ -122,17 +122,23 @@ export class Helix {
       guard: (fn) => this.guard(fn),
 
       /**
-       * Stamps the source with this instance's own dialect and default surface.
+       * Stamps the source with this instance's own dialect and chosen surface.
        *
        * The SDK builds requests from scratch rather than decoding a client's wire
        * format, so there is no incoming surface to preserve — but `encodeRequest`
        * needs one to pick a route, which is why `Dialect.defaultSurface` exists.
+       *
+       * `encodeOptions.surface` wins when set. It has to be stamped here and not
+       * only passed to `encodeRequest`, because `decodeResponse` and `decodeStream`
+       * read the shape to expect from `source.surface` — leaving the default here
+       * would send an Interactions request and then try to read a
+       * `generateContent` reply.
        */
       operation: (op: DecodedOperation): DecodedRequest => ({
         ...op,
         source: {
           dialect: this.dialect.name,
-          surface: this.dialect.defaultSurface,
+          surface: this.encodeOptions?.surface ?? this.dialect.defaultSurface,
         },
       }),
 

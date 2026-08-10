@@ -1,0 +1,42 @@
+{
+  "model": "gemini-3.6-flash",
+  "input": [
+    {
+      "type": "user_input",
+      "content": [{ "type": "text", "text": "What's the weather in Paris?" }]
+    },
+    {
+      "type": "thought",
+      "signature": "thought_sig_abcd1234",
+      "summary": [{ "type": "text", "text": "The user wants current weather." }]
+    },
+    {
+      "type": "function_call",
+      "id": "call_98231",
+      "name": "get_weather",
+      "arguments": { "city": "Paris", "unit": "celsius" }
+    },
+    {
+      "type": "function_result",
+      "call_id": "call_98231",
+      "name": "get_weather",
+      "result": { "temp": 18, "conditions": "cloudy" }
+    }
+  ],
+  "tools": [
+    {
+      "type": "function",
+      "name": "get_weather",
+      "description": "Get the current weather for a city.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "city": { "type": "string", "description": "City name" },
+          "unit": { "type": "string", "enum": ["celsius", "fahrenheit"] }
+        },
+        "required": ["city"]
+      }
+    }
+  ],
+  "generation_config": { "tool_choice": "auto" }
+}

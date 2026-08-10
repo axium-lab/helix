@@ -304,7 +304,14 @@ export const openaiDialect: Dialect = {
  * 3. **Streaming.** Throws rather than yielding nothing, so a caller finds out
  *    instead of receiving a silently empty stream.
  *
- * 4. **No explicit target surface.** `encodeRequest` infers it from the source.
- *    There is no way to say "translate this Gemini request to `/responses`
- *    specifically"; that would want a field on `EncodeOptions`.
+ * 4. **No explicit target surface.** `EncodeOptions.surface` now exists — the
+ *    Gemini dialect reads it to choose between `generateContent` and Interactions
+ *    — but this dialect still infers its surface from the source and ignores the
+ *    field, so "translate this Gemini request to `/responses` specifically" is not
+ *    yet expressible.
+ *
+ * 5. **`responses.get` / `.cancel` / `.delete` are not implemented**, even though
+ *    `/v1/responses` serves all three. They fall through to `requireGeneration`
+ *    and throw `server_error`. The IR arms exist (the Gemini dialect uses them),
+ *    so this is per-dialect work against captured fixtures, not a contract change.
  */

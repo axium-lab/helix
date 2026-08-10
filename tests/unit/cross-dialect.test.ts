@@ -413,3 +413,131 @@ describe('cross-dialect — coverage', () => {
     expect(body.generationConfig.temperature).toBe(0.2);
   });
 });
+
+describe('cross-dialect — reaching the Interactions surface', () => {
+  const INTERACTIONS = { surface: 'gemini.interactions' } as const;
+
+  it('sends an OpenAI chat request to Interactions', () => {
+    // The case `EncodeOptions.surface` was added for: the client never mentions
+    // Gemini, let alone which of its two APIs to use.
+    const op = openaiDialect.decodeRequest(adapters.openai.request('simple'));
+    const { wire } = geminiDialect.encodeRequest(op, INTERACTIONS);
+
+    expect(wire.path).toBe('/v1beta/interactions');
+    const body = wire.body as Record<string, unknown>;
+    // The model moves into the body, and the messages flatten into steps.
+    expect(body.model).toBe('gpt-4o-mini');
+    expect(body.input).toEqual([
+      {
+        type: 'user_input',
+        content: [{ type: 'text', text: 'Say hello in 3 words.' }],
+      },
+    ]);
+    expect(body.system_instruction).toBe('Be concise.');
+  });
+
+  it('warns about the sampling controls OpenAI clients always send', () => {
+    // `temperature` is in virtually every OpenAI request, so this is the common
+    // path rather than an edge case — silence here would be the real failure.
+    const op = openaiDialect.decodeRequest(adapters.openai.request('simple'));
+    const { warnings } = geminiDialect.encodeRequest(op, INTERACTIONS);
+
+    expect(warnings.map((w) => w.param)).toContain('temperature');
+    expect(warnings.every((w) => w.code === 'unsupported_param')).toBe(true);
+  });
+
+  it('does not warn about sampling on the older surface', () => {
+    // Proof the warnings above are about the surface, not about Gemini.
+    const op = openaiDialect.decodeRequest(adapters.openai.request('simple'));
+    const { warnings } = geminiDialect.encodeRequest(op);
+
+    expect(warnings.map((w) => w.param)).not.toContain('temperature');
+  });
+
+  it('carries a tool call from OpenAI to Interactions as sibling steps', () => {
+    // The structural difference, end to end: what OpenAI nests inside a message
+    // becomes a flat run of steps.
+    const op = openaiDialect.decodeRequest(
+      adapters.openai.request('tool-roundtrip'),
+    );
+    const { wire } = geminiDialect.encodeRequest(op, INTERACTIONS);
+    const steps = (wire.body as Record<string, unknown>).input as Record<
+      string,
+      unknown
+    >[];
+
+    expect(steps.map((s) => s.type)).toEqual([
+      'user_input',
+      'function_call',
+      'function_result',
+    ]);
+    // OpenAI's id survives, because this surface has somewhere to put it —
+    // asymmetry 1 does not apply.
+    expect(steps[1]?.id).toBe(steps[2]?.call_id);
+  });
+
+  it('returns an Interactions answer to an OpenAI client', () => {
+    // The full loop: OpenAI in, Interactions upstream, OpenAI out.
+    const op = openaiDialect.decodeRequest(adapters.openai.request('simple'));
+    const ir = geminiDialect.decodeResponse(
+      {
+        status: 200,
+        body: loadFixture('gemini', 'interactions-simple.response.json'),
+      },
+      { ...op, source: { dialect: 'gemini', surface: 'gemini.interactions' } },
+    );
+
+    expect(ir.operation).toBe('responses.create');
+    if (ir.operation !== 'responses.create') return;
+
+    const client = openaiDialect.encodeResponse(ir, op);
+    expect(client.body).toMatchObject({ object: 'chat.completion' });
+    expect(JSON.stringify(client.body)).toContain('Say hello in 3 words.');
+  });
+
+  it('carries a tool call from Interactions back to an OpenAI client', () => {
+    const op = openaiDialect.decodeRequest(adapters.openai.request('simple'));
+    const ir = geminiDialect.decodeResponse(
+      {
+        status: 200,
+        body: loadFixture('gemini', 'interactions-tool-roundtrip.response.json'),
+      },
+      { ...op, source: { dialect: 'gemini', surface: 'gemini.interactions' } },
+    );
+    if (ir.operation !== 'responses.create') return expect.unreachable();
+
+    const call = ir.response.output[0]?.content.find(
+      (p): p is OutputToolCall => p.type === 'tool_call',
+    );
+    // Gemini's own id, not a synthesised one.
+    expect(call?.id).toBe('call_98231');
+    expect(ir.response.finish_reason).toBe('tool_use');
+
+    const client = openaiDialect.encodeResponse(ir, op);
+    // OpenAI reports the same event with its own finish reason.
+    expect(JSON.stringify(client.body)).toContain('tool_calls');
+  });
+
+  it('translates between the two Gemini surfaces', () => {
+    // Same dialect, both directions, which is the migration path for a caller
+    // moving off generateContent.
+    const fromGenerate = geminiDialect.decodeRequest(
+      adapters.gemini.request('simple'),
+    );
+    const toInteractions = geminiDialect.encodeRequest(fromGenerate, INTERACTIONS);
+    expect(toInteractions.wire.path).toBe('/v1beta/interactions');
+
+    const back = geminiDialect.decodeRequest({
+      method: 'POST',
+      path: '/v1beta/interactions',
+      body: toInteractions.wire.body,
+    });
+    const toGenerate = geminiDialect.encodeRequest(back, {
+      surface: 'gemini.generate',
+    });
+
+    expect(toGenerate.wire.path).toContain(':generateContent');
+    // The prompt text survives both crossings.
+    expect(JSON.stringify(toGenerate.wire.body)).toContain('Say hello in 3 words.');
+  });
+});

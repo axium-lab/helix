@@ -59,4 +59,61 @@ export class Responses {
     const wire = this.ctx.encode(op);
     return this.ctx.stream(wire, op);
   }
+
+  /**
+   * Fetches a stored response by id.
+   *
+   * Only meaningful where the endpoint stores them — check
+   * `helix.capabilities.responseState` first. A dialect pointed at a stateless
+   * surface throws `invalid_request` rather than building a URL that would 404.
+   */
+  get(id: string): Promise<HelixResponse> {
+    return this.ctx.guard(async () => {
+      const op = this.ctx.operation({ operation: 'responses.get', responseId: id });
+      const res = await this.ctx.send(this.ctx.encode(op));
+      return expectOperation(
+        this.ctx.decode(res, op),
+        'responses.get',
+        this.ctx.dialect.name,
+      ).response;
+    });
+  }
+
+  /**
+   * Stops a response that is still running.
+   *
+   * Returns the resource in its cancelled state rather than an acknowledgement,
+   * which is why this resolves to a `HelixResponse` like `get` does. Applies to
+   * `background` responses; one that already finished is not cancellable.
+   */
+  cancel(id: string): Promise<HelixResponse> {
+    return this.ctx.guard(async () => {
+      const op = this.ctx.operation({
+        operation: 'responses.cancel',
+        responseId: id,
+      });
+      const res = await this.ctx.send(this.ctx.encode(op));
+      return expectOperation(
+        this.ctx.decode(res, op),
+        'responses.cancel',
+        this.ctx.dialect.name,
+      ).response;
+    });
+  }
+
+  /** Deletes a stored response. The id comes back from the request, not the body. */
+  delete(id: string): Promise<{ id: string; deleted: true }> {
+    return this.ctx.guard(async () => {
+      const op = this.ctx.operation({
+        operation: 'responses.delete',
+        responseId: id,
+      });
+      const res = await this.ctx.send(this.ctx.encode(op));
+      return expectOperation(
+        this.ctx.decode(res, op),
+        'responses.delete',
+        this.ctx.dialect.name,
+      ).deleted;
+    });
+  }
 }

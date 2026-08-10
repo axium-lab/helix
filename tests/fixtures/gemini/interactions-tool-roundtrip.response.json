@@ -1,0 +1,33 @@
+{
+  "id": "v1_8f21c04ab7395d6e",
+  "object": "interaction",
+  "status": "requires_action",
+  "model": "gemini-3.6-flash",
+  "created": "2026-08-10T09:12:41Z",
+  "updated": "2026-08-10T09:12:41Z",
+  "steps": [
+    {
+      "type": "thought",
+      "signature": "thought_sig_abcd1234",
+      "summary": [
+        { "type": "text", "text": "The user is asking for current weather." }
+      ]
+    },
+    {
+      "type": "function_call",
+      "id": "call_98231",
+      "name": "get_weather",
+      "arguments": { "city": "Paris", "unit": "celsius" }
+    }
+  ],
+  "usage": {
+    "total_input_tokens": 78,
+    "total_output_tokens": 19,
+    "total_thought_tokens": 12,
+    "total_cached_tokens": 0,
+    "total_tool_use_tokens": 24,
+    "total_tokens": 97,
+    "input_tokens_by_modality": [{ "modality": "text", "tokens": 78 }],
+    "output_tokens_by_modality": [{ "modality": "text", "tokens": 19 }]
+  }
+}

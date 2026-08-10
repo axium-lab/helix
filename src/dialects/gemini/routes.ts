@@ -23,6 +23,22 @@ export type RouteMatch =
       model: string;
       stream: boolean;
     }
+  /**
+   * Interactions undoes both of the quirks above: one fixed path, with the model
+   * and `stream` back in the body where OpenAI has always kept them. So this arm
+   * carries **no data at all** — everything the route needed to encode lives in
+   * the body again.
+   */
+  | {
+      operation: 'responses.create';
+      surface: Extract<WireSurface, 'gemini.interactions'>;
+    }
+  /** The three lifecycle verbs, which only Interactions serves. */
+  | {
+      operation: 'responses.get' | 'responses.cancel' | 'responses.delete';
+      surface: Extract<WireSurface, 'gemini.interactions'>;
+      responseId: string;
+    }
   | { operation: 'models.list'; surface: 'gemini.models' }
   | { operation: 'models.get'; surface: 'gemini.models'; model: string }
   | { operation: 'files.create'; surface: 'gemini.files' }
@@ -87,6 +103,42 @@ export function stripFilePrefix(fileId: string): string {
  */
 const UPLOAD_PATH = `/upload/${API_VERSION}/files`;
 
+/** The Interactions collection. One path, unlike `generateContent`'s per-model URIs. */
+const INTERACTIONS_PATH = '/interactions';
+
+/**
+ * Cancel is `/interactions/{id}/cancel` — a plain path **segment**, not the
+ * `resource:verb` custom method Google uses elsewhere in this same API. Worth
+ * stating because `:cancel` is the form you would predict from
+ * `:generateContent`, and it 404s.
+ */
+const CANCEL_SEGMENT = '/cancel';
+
+/**
+ * The interaction id out of `/interactions/{id}` or `/interactions/{id}/cancel`.
+ *
+ * Cannot reuse `idAfter` below: that one rejects any id containing `/`, which is
+ * exactly what the cancel route has after the id. Returns the id and whether the
+ * cancel segment followed, so the caller resolves both routes in one pass.
+ *
+ * Ids look like `v1_ChdPU0F4YWFtNkFwS2kxZThQ…` — base64url, so `-` and `_` are
+ * expected and only `/` is structural.
+ */
+function parseInteractionPath(
+  path: string,
+): { id: string; cancel: boolean } | null {
+  if (!path.startsWith(`${INTERACTIONS_PATH}/`)) return null;
+
+  const rest = path.slice(INTERACTIONS_PATH.length + 1);
+  if (rest === '') return null;
+
+  if (rest.endsWith(CANCEL_SEGMENT)) {
+    const id = rest.slice(0, -CANCEL_SEGMENT.length);
+    return id === '' || id.includes('/') ? null : { id, cancel: true };
+  }
+  return rest.includes('/') ? null : { id: rest, cancel: false };
+}
+
 export function matchRoute(method: HttpMethod, path: string): RouteMatch | null {
   // Checked before normalising: the upload path carries a segment ahead of the
   // version, so stripping the version would not leave anything recognisable.
@@ -97,6 +149,15 @@ export function matchRoute(method: HttpMethod, path: string): RouteMatch | null 
   const p = normalize(path);
 
   if (method === 'DELETE') {
+    const interaction = parseInteractionPath(p);
+    if (interaction && !interaction.cancel) {
+      return {
+        operation: 'responses.delete',
+        surface: 'gemini.interactions',
+        responseId: interaction.id,
+      };
+    }
+
     const fileId = idAfter(p, '/files/');
     return fileId
       ? { operation: 'files.delete', surface: 'gemini.files', fileId }
@@ -104,6 +165,20 @@ export function matchRoute(method: HttpMethod, path: string): RouteMatch | null 
   }
 
   if (method === 'POST') {
+    // Checked ahead of the `/models/` guard below, which would otherwise reject
+    // every Interactions route — the collection path shares no prefix with it.
+    if (p === INTERACTIONS_PATH) {
+      return { operation: 'responses.create', surface: 'gemini.interactions' };
+    }
+    const interaction = parseInteractionPath(p);
+    if (interaction?.cancel) {
+      return {
+        operation: 'responses.cancel',
+        surface: 'gemini.interactions',
+        responseId: interaction.id,
+      };
+    }
+
     if (!p.startsWith('/models/')) return null;
 
     const rest = p.slice('/models/'.length);
@@ -137,6 +212,14 @@ export function matchRoute(method: HttpMethod, path: string): RouteMatch | null 
   if (method === 'GET') {
     if (p === '/models') {
       return { operation: 'models.list', surface: 'gemini.models' };
+    }
+    const interaction = parseInteractionPath(p);
+    if (interaction && !interaction.cancel) {
+      return {
+        operation: 'responses.get',
+        surface: 'gemini.interactions',
+        responseId: interaction.id,
+      };
     }
     if (p === '/files') {
       return { operation: 'files.list', surface: 'gemini.files' };
@@ -189,6 +272,12 @@ export function routeFor(match: RouteMatch): {
 
   switch (match.operation) {
     case 'responses.create': {
+      // No `?alt=sse` and no second verb on this surface: Interactions streams
+      // from the same path, switched by `stream: true` in the body.
+      if (match.surface === 'gemini.interactions') {
+        return { method: 'POST', path: `${base}${INTERACTIONS_PATH}` };
+      }
+
       const model = stripModelPrefix(match.model);
       const verb = match.stream ? 'streamGenerateContent' : 'generateContent';
       const route = {
@@ -197,6 +286,21 @@ export function routeFor(match: RouteMatch): {
       };
       return match.stream ? { ...route, query: { alt: 'sse' } } : route;
     }
+    case 'responses.get':
+      return {
+        method: 'GET',
+        path: `${base}${INTERACTIONS_PATH}/${match.responseId}`,
+      };
+    case 'responses.delete':
+      return {
+        method: 'DELETE',
+        path: `${base}${INTERACTIONS_PATH}/${match.responseId}`,
+      };
+    case 'responses.cancel':
+      return {
+        method: 'POST',
+        path: `${base}${INTERACTIONS_PATH}/${match.responseId}${CANCEL_SEGMENT}`,
+      };
     case 'models.list':
       return { method: 'GET', path: `${base}/models` };
     case 'models.get':

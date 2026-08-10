@@ -99,11 +99,34 @@ export interface InputToolResult {
   is_error?: boolean;
 }
 
+/**
+ * Reasoning the model produced earlier, replayed back as context.
+ *
+ * The input-side twin of `OutputReasoning`, and it exists because **replaying a
+ * tool call without it is rejected**. Verified against Gemini's Interactions API
+ * on 2026-08-10: a second turn carrying `function_call` + `function_result` but no
+ * preceding `thought` step answers `400 Request contains an invalid argument`,
+ * while the identical request with the thought step succeeds. `generateContent`
+ * fails the same way, with a blunter message about a missing `thought_signature`.
+ *
+ * So `signature` is the point of this part; `text` is optional and often absent —
+ * a thought step frequently carries a signature and no summary at all. A dialect
+ * that cannot express it should warn rather than drop it silently, because the
+ * consequence is a failed request rather than a slightly different one.
+ */
+export interface InputReasoning {
+  type: 'reasoning';
+  text?: string;
+  /** Opaque, provider-issued, and validated server-side. Never synthesise one. */
+  signature?: string;
+}
+
 export type InputContentPart =
   | InputText
   | InputFile
   | InputToolCall
-  | InputToolResult;
+  | InputToolResult
+  | InputReasoning;
 
 export interface InputMessage {
   role: HelixRole;
@@ -184,9 +207,35 @@ export interface HelixRequest {
 
   text?: { format?: HelixResponseFormat };
   reasoning?: {
-    effort?: 'low' | 'medium' | 'high';
+    /**
+     * `minimal` is here for Gemini's `thinking_level`, whose lowest setting is
+     * "little to no thinking" rather than "off" — distinct from omitting the
+     * field, and not expressible by `low`.
+     */
+    effort?: 'minimal' | 'low' | 'medium' | 'high';
     max_tokens?: number;
+    /** Gemini's `thinking_summaries`: whether to return thought summaries. */
+    summary?: 'auto' | 'none';
   };
+
+  /**
+   * Whether the provider should keep the response as a fetchable resource.
+   *
+   * These three only mean anything on a surface that stores responses — Gemini's
+   * Interactions API, OpenAI's `/v1/responses` — and are what make
+   * `responses.get` / `.cancel` / `.delete` reachable. A dialect encoding to a
+   * stateless surface warns rather than dropping them silently.
+   */
+  store?: boolean;
+  /** Run without holding the connection open; poll or await a webhook instead. */
+  background?: boolean;
+  /**
+   * Continue from a stored response instead of resending the history.
+   *
+   * Gemini's `previous_interaction_id`, OpenAI's `previous_response_id`. The IR
+   * takes the neutral name, as with `responses.*` above.
+   */
+  previous_response_id?: string;
 
   /** End-user identifier. OpenAI's `user`, Anthropic's `metadata.user_id`. */
   user?: string;

@@ -22,8 +22,29 @@ A dialect is a wire format Helix can both read and write.
 | Dialect | Status | Surfaces |
 |---|---|---|
 | **`openai`** | ✅ complete | `/v1/chat/completions` and `/v1/responses` |
-| **`gemini`** | ✅ complete | `generateContent` and `streamGenerateContent` |
+| **`gemini`** | ✅ complete | `generateContent` / `streamGenerateContent`, and the **Interactions API** |
 | **`anthropic`** | ❌ **not implemented** | — |
+
+Gemini's [Interactions API](https://ai.google.dev/gemini-api/docs) — the surface
+Google recommends for new work — is opt-in, so existing callers keep the behaviour
+they have:
+
+```ts
+new Helix({
+  transport: new GeminiTransport({ apiKey }),
+  encodeOptions: { surface: 'gemini.interactions' },
+});
+```
+
+It adds stored responses (`helix.responses.get` / `.cancel` / `.delete`,
+`store`, `background`, `previous_response_id`) and `reasoning.effort` maps
+directly onto `thinking_level`. Two things to know before switching:
+
+- **It exposes no sampling controls.** `temperature`, `top_p`, `top_k`, `n` and the
+  penalties do not exist on this surface; each one warns when dropped.
+- **Multi-turn tool use needs the whole assistant turn replayed**, reasoning
+  included — the signature it carries is validated server-side. In exchange, the
+  round trip works, which it does not on `generateContent` (see `por-arreglar.md`).
 
 Anthropic is not started. `dialects.anthropic` does not exist and will not
 compile — the registry is typed as a partial record precisely so that a missing

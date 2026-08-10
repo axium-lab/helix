@@ -73,3 +73,22 @@ export function geminiProbe(): Probe {
     warnings,
   };
 }
+
+/**
+ * The same endpoint and the same dialect, pointed at the Interactions API.
+ *
+ * Only `encodeOptions.surface` differs from `geminiProbe`, which is the whole
+ * shape of the opt-in: `generateContent` stays the default and nothing an existing
+ * caller does changes.
+ */
+export function geminiInteractionsProbe(): Probe {
+  const warnings: HelixWarning[] = [];
+  return {
+    helix: new Helix({
+      transport: new GeminiTransport({ apiKey: GEMINI_KEY }),
+      encodeOptions: { surface: 'gemini.interactions' },
+      onWarning: (w) => warnings.push(...w),
+    }),
+    warnings,
+  };
+}

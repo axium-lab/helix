@@ -1,0 +1,6 @@
+{
+  "model": "gemini-3.6-flash",
+  "input": "Say hello in 3 words.",
+  "system_instruction": "Be concise.",
+  "generation_config": { "max_output_tokens": 100 }
+}

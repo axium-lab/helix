@@ -15,6 +15,48 @@ map of provider quirks; it is neither compiled nor tested. See
 
 ### Added
 
+- **Gemini's Interactions API**, as a second surface of the `gemini` dialect —
+  `gemini.interactions`, alongside `gemini.generate`. Opt-in through
+  `encodeOptions.surface`, so `generateContent` stays the default and no existing
+  caller moves. Covers create, streaming and the stored-response lifecycle
+  (`helix.responses.get` / `.cancel` / `.delete`, plus `store`, `background` and
+  `previous_response_id`).
+
+  Three things a caller should know before switching:
+
+  - **No sampling controls exist on this surface.** `temperature`, `top_p`,
+    `top_k`, `n` and the penalties are absent from `generation_config` — confirmed
+    against both the OpenAPI document and the SDK types — so each one warns when
+    dropped rather than disappearing.
+  - **`reasoning.effort` maps directly** onto `thinking_level`, where
+    `generateContent` only speaks token budgets. `'minimal'` is new on
+    `reasoning.effort` for that reason, and `reasoning.summary` maps to
+    `thinking_summaries`.
+  - **Multi-turn tool use requires replaying the whole assistant turn**, reasoning
+    included: the signature it carries is validated server-side. In exchange the
+    round trip works, which it does not on `generateContent` — see
+    `por-arreglar.md`.
+
+  Native tools (`google_search`, `code_execution`, `url_context`, `file_search`,
+  `google_maps`, `mcp_server`) survive a same-surface round trip through
+  `passthrough` but do not translate to other dialects. Agent interactions
+  (`deep-research-*`, `antigravity-*`) are refused rather than downgraded to a
+  plain model call.
+
+- **`InputReasoning`** in the request IR — the input-side twin of the existing
+  `OutputReasoning`, carrying the opaque `signature` a provider validates when a
+  tool call is replayed. Additive and optional; dialects that cannot express it
+  are unaffected.
+- **`EncodeOptions.surface`** selects which of a dialect's surfaces to emit on.
+  Previously the surface could only be inherited from the request's source, so
+  there was no way to say "send this to Interactions" for a request that arrived as
+  OpenAI chat. Read by the `gemini` dialect; the `openai` one still infers its own.
+- **`Capabilities.responseState`** reports whether an endpoint keeps responses as
+  fetchable resources, so a caller can check before reaching for `responses.get`.
+- **`responses.get` / `.cancel` / `.delete`** on the SDK, and the matching
+  `responses.*` arms in `DecodedOperation` / `DecodedResponse`. Named after the IR's
+  own vocabulary rather than any provider's noun, since OpenAI's `/v1/responses`
+  serves the same three verbs (not yet implemented there).
 - **`new Helix({ transport })` replaces `createHelix(config)`.** A class, so error
   mapping lives in one inherited method instead of wrapping each resource by hand,
   and consumers can subclass it to add telemetry or caching.
