@@ -42,8 +42,7 @@
     "url": "git+https://github.com/axium-lab/helix.git"
   },
   "publishConfig": {
-    "@axium-lab:registry": "https://npm.pkg.github.com",
-    "access": "restricted"
+    "access": "public"
   },
   "scripts": {
     "build": "tsup && node scripts/check-dist.mjs",
