@@ -344,3 +344,71 @@ describe('gemini request — the JSON Schema dialect problem', () => {
     expect(params).toContain('text.format.strict');
   });
 });
+
+describe('gemini request — replaying a tool call needs its signature', () => {
+  /**
+   * The 400 this fixes, measured against `gemini-3.6-flash` on 2026-08-10:
+   *
+   * | turn 2 | result |
+   * |---|---|
+   * | `functionCall{name,args}` | 400 `missing a thought_signature` |
+   * | + `thoughtSignature` | 200 |
+   * | + `id`, no signature | 400 |
+   *
+   * Necessary and sufficient, and the `id` is irrelevant.
+   */
+  const withCall = (signature?: string) => ({
+    model: 'm',
+    input: [
+      {
+        role: 'assistant' as const,
+        content: [
+          {
+            type: 'tool_call' as const,
+            id: 'call_1',
+            name: 'get_weather',
+            arguments: { city: 'Paris' },
+            ...(signature !== undefined && { signature }),
+          },
+        ],
+      },
+    ],
+  });
+
+  it('emits it beside functionCall, which is what unblocks the second turn', () => {
+    const { body } = encodeGenerateBody(withCall('sig-abc'));
+    const part = (body.contents as any[])[0].parts[0];
+
+    expect(part.thoughtSignature).toBe('sig-abc');
+    // A sibling, not a field inside the call.
+    expect(part.functionCall.thoughtSignature).toBeUndefined();
+    expect(part.functionCall).toEqual({
+      name: 'get_weather',
+      args: { city: 'Paris' },
+    });
+  });
+
+  it('omits it entirely when the IR carries none', () => {
+    const part = (encodeGenerateBody(withCall()).body.contents as any[])[0].parts[0];
+    expect(part).not.toHaveProperty('thoughtSignature');
+  });
+
+  it('still sends no id, because Gemini ignores it (asymmetry 1)', () => {
+    // Verified live: a foreign id, one of our synthesised ids and no id at all all
+    // answer 200. Sending one would make the original survive a cross-dialect trip
+    // that is documented as losing it.
+    const part = (encodeGenerateBody(withCall('sig')).body.contents as any[])[0]
+      .parts[0];
+    expect(part.functionCall.id).toBeUndefined();
+  });
+
+  it('carries the signature through a decode → encode round trip', () => {
+    // The proxy path: a client replays a call correctly and we must not strip it.
+    const wire = loadFixture('gemini', 'tool-roundtrip.request.json');
+    const { body } = encodeGenerateBody(decodeGenerateBody(wire, 'm'));
+
+    expect((body.contents as any[])[1].parts[0].thoughtSignature).toBe(
+      wire.contents[1].parts[0].thoughtSignature,
+    );
+  });
+});

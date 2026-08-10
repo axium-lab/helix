@@ -306,3 +306,103 @@ describe('gemini error — encode', () => {
     }
   });
 });
+
+describe('gemini response — the thoughtSignature on a tool call', () => {
+  /**
+   * The defect this fixes: Gemini 3.x requires the signature back when the call is
+   * replayed, and answers `400 Function call is missing a thought_signature` without
+   * it. Measured against `gemini-3.6-flash` on 2026-08-10 — the signature is
+   * necessary and sufficient; the `id` makes no difference.
+   */
+  it('reads it off the part, not off functionCall', () => {
+    // The reason it used to be missed: every other field in that branch comes from
+    // one level deeper, inside `functionCall`.
+    const res = decodeGenerateResponse(
+      wrap({
+        candidates: [
+          {
+            content: {
+              role: 'model',
+              parts: [
+                {
+                  functionCall: { name: 'get_weather', args: { city: 'Paris' } },
+                  thoughtSignature: 'sig-abc',
+                },
+              ],
+            },
+            finishReason: 'STOP',
+            index: 0,
+          },
+        ],
+      }),
+      MODEL,
+    );
+
+    const call = res.output[0]?.content[0];
+    expect(call).toMatchObject({ type: 'tool_call', signature: 'sig-abc' });
+  });
+
+  it('leaves signature absent when the wire carries none', () => {
+    // Never synthesised: an invented signature would be rejected, and a missing one
+    // is a legitimate state for an older model.
+    const res = decodeGenerateResponse(
+      wrap({
+        candidates: [
+          {
+            content: {
+              role: 'model',
+              parts: [{ functionCall: { name: 'f', args: {} } }],
+            },
+            finishReason: 'STOP',
+            index: 0,
+          },
+        ],
+      }),
+      MODEL,
+    );
+
+    expect(res.output[0]?.content[0]).not.toHaveProperty('signature');
+  });
+
+  it('does not confuse it with a reasoning signature', () => {
+    // Both branches read the same wire key; they must fill different IR parts.
+    const res = decodeGenerateResponse(
+      wrap({
+        candidates: [
+          {
+            content: {
+              role: 'model',
+              parts: [
+                { text: 'Thinking.', thought: true, thoughtSignature: 'sig-think' },
+                {
+                  functionCall: { name: 'f', args: {} },
+                  thoughtSignature: 'sig-call',
+                },
+              ],
+            },
+            finishReason: 'STOP',
+            index: 0,
+          },
+        ],
+      }),
+      MODEL,
+    );
+
+    expect(res.output[0]?.content).toEqual([
+      { type: 'reasoning', text: 'Thinking.', signature: 'sig-think' },
+      expect.objectContaining({ type: 'tool_call', signature: 'sig-call' }),
+    ]);
+  });
+
+  it('writes it back as a sibling of functionCall', () => {
+    const wire = loadFixture('gemini', 'tool-roundtrip.response.json');
+    const body = encodeGenerateResponse(
+      decodeGenerateResponse(wrap(wire), MODEL),
+    ).body as Record<string, any>;
+
+    const part = body.candidates[0].content.parts[0];
+    // Beside `functionCall`, not inside it — which is where the API puts it.
+    expect(part.thoughtSignature).toBe(wire.candidates[0].content.parts[0].thoughtSignature);
+    expect(part.functionCall.thoughtSignature).toBeUndefined();
+  });
+});

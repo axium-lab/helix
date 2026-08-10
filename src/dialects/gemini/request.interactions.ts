@@ -648,6 +648,11 @@ function encodeInput(request: HelixRequest, warn: Warn): unknown[] {
       }
 
       if (part.type === 'tool_call') {
+        // **`part.signature` is deliberately not sent.** `FunctionCallStep` has no
+        // such field on this surface — the signature belongs to the `thought` step
+        // handled above, and `InputToolCall.signature` exists for
+        // `generateContent`, where it is a sibling of `functionCall` instead.
+        // Adding it here "for symmetry" would put an unknown key on the wire.
         trailing.push({
           type: 'function_call',
           id: part.id,

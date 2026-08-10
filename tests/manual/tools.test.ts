@@ -199,25 +199,33 @@ describe.skipIf(NO_GEMINI_KEY)(
     );
 
     /**
-     * **A real gap in the IR, not a flaky test.** Gemini 3.x attaches a
-     * `thoughtSignature` to the `functionCall` part and *requires* it back when
-     * that call is replayed. The dialect reads `thoughtSignature` only off
-     * reasoning parts (`gemini/response.ts:134`) and `OutputToolCall` has no
-     * field to carry one, so the signature is dropped and the second turn is
-     * rejected:
+     * Was `it.fails` until the signature was wired through.
      *
-     *   Function call is missing a thought_signature in functionCall parts.
+     * Gemini 3.x attaches a `thoughtSignature` to the `functionCall` part and
+     * requires it back when that call is replayed; the dialect used to read that
+     * key only off reasoning parts, so the second turn came back as
+     * `400 Function call is missing a thought_signature in functionCall parts`.
+     * `OutputToolCall.signature` now carries it and the encoder re-emits it as a
+     * sibling of `functionCall`.
      *
-     * `it.fails` because the failure is the current, documented truth: this goes
-     * red the day the round trip starts working, which is the reminder to delete
-     * it. The signature does survive in `metadata.raw`, so a caller can work
-     * around it today by putting it back through `passthrough`.
+     * Measured against `gemini-3.6-flash` on 2026-08-10: the signature is
+     * **necessary and sufficient** — replaying with it succeeds, replaying with the
+     * `id` but no signature still fails, and the `id` is ignored either way.
+     *
+     * `roundTrip` replays `call` verbatim, which is what makes this work without
+     * any special handling by the caller: `OutputToolCall` and `InputToolCall` are
+     * the same shape, signature included.
      */
-    it.fails(
-      'completes the round trip — blocked: thoughtSignature is dropped',
+    it(
+      'completes the round trip',
       async () => {
         const trip = await roundTrip(helix, GEMINI_MODEL);
         expectToolRoundTrip(trip);
+
+        // The field that unblocked it. Absent would mean the provider stopped
+        // sending one, not that the fix regressed.
+        expect(trip.call.signature).toBeTypeOf('string');
+        report('gemini', trip);
       },
       TIMEOUT_MS,
     );

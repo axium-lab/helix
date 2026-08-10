@@ -16,6 +16,8 @@ import { formatSse } from '../../transports/sse.js';
 interface PendingCall {
   name: string;
   buffer: string;
+  /** Held with the call so it can go out on the frame that closes the block. */
+  signature?: string;
 }
 
 export async function* encodeGenerateStream(
@@ -64,6 +66,9 @@ export async function* encodeGenerateStream(
           pending.set(event.content_index, {
             name: event.part.name,
             buffer: '',
+            ...(event.part.signature !== undefined && {
+              signature: event.part.signature,
+            }),
           });
         }
         break;
@@ -103,10 +108,15 @@ export async function* encodeGenerateStream(
           content: {
             parts: [
               {
-                functionCall: {
-                  name: call.name,
-                  args: parseArgs(call.buffer),
-                },
+                // No `id`, matching the non-streaming encoder: Gemini ignores it
+                // and correlates by name (**asymmetry 1**).
+                functionCall: { name: call.name, args: parseArgs(call.buffer) },
+                // Sibling of `functionCall`, so a client reading this stream can
+                // replay the call without a 400 — same requirement as the
+                // non-streaming body.
+                ...(call.signature !== undefined && {
+                  thoughtSignature: call.signature,
+                }),
               },
             ],
             role: 'model',

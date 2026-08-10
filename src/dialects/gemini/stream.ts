@@ -138,6 +138,13 @@ export async function* decodeGenerateStream(
             id,
             name: call.name,
             arguments: {},
+            // Sibling of `functionCall`, as in the non-streaming body. It is
+            // seeded here rather than added later because `ResponseAccumulator`
+            // only overwrites `arguments` and `raw_arguments` when the block
+            // closes, so anything else set on the opening part survives intact.
+            ...(typeof part.thoughtSignature === 'string' && {
+              signature: part.thoughtSignature,
+            }),
           });
 
           // Whole, not fragmented. Serialised because `HelixDelta` carries argument

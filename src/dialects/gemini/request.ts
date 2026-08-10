@@ -122,7 +122,8 @@ function decodeContents(contents: unknown[]): InputMessage[] {
       if (typeof part.functionCall === 'object' && part.functionCall !== null) {
         const call = part.functionCall as Record<string, unknown>;
         if (typeof call.name !== 'string') continue;
-        decoded.push({
+
+        const toolCall: InputToolCall = {
           type: 'tool_call',
           // Gemini may send its own `id` on newer models; use it when present.
           id:
@@ -134,7 +135,15 @@ function decodeContents(contents: unknown[]): InputMessage[] {
           // original string to preserve — `raw_arguments` stays absent, and
           // encoding to OpenAI will serialise it.
           arguments: call.args ?? {},
-        });
+        };
+
+        // Sibling of `functionCall`, not a field inside it. Read here so a proxy
+        // decoding a client's replay does not strip what the client got right.
+        if (typeof part.thoughtSignature === 'string') {
+          toolCall.signature = part.thoughtSignature;
+        }
+
+        decoded.push(toolCall);
         continue;
       }
 
@@ -433,7 +442,19 @@ function encodeContents(
             // An object here, not a string — parsed form, or the raw string
             // parsed on the spot when that is all we have.
             args: normaliseArgs(part),
+            // **No `id`.** Measured against `gemini-3.6-flash` on 2026-08-10:
+            // Gemini answers 200 with a foreign id, with one of our synthesised
+            // ids, and with none at all — it ignores the field and correlates a
+            // result by function name (**asymmetry 1**). Sending one would buy
+            // nothing and would quietly make the original id survive a
+            // cross-dialect trip that is documented as losing it.
           },
+          // **The field that unblocks a multi-turn tool exchange.** Gemini requires
+          // the signature back when the call is replayed and answers 400 without
+          // it. Emitted as a sibling of `functionCall`, which is how it arrived.
+          ...(part.signature !== undefined && {
+            thoughtSignature: part.signature,
+          }),
         });
         continue;
       }
