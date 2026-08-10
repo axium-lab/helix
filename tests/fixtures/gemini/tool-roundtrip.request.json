@@ -8,7 +8,8 @@
           "functionCall": {
             "name": "get_weather",
             "args": { "city": "Paris", "unit": "celsius" }
-          }
+          },
+          "thoughtSignature": "EssCCsgCARFNMg+Dj+SM0rBOyoW6m6iVyMAWlB_TRUNCATED_FOR_FIXTURE"
         }
       ]
     },

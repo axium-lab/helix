@@ -113,7 +113,7 @@ function decodeParts(
       const call = part.functionCall as Record<string, unknown>;
       if (typeof call.name !== 'string') continue;
 
-      decoded.push({
+      const toolCall: OutputToolCall = {
         type: 'tool_call',
         id:
           typeof call.id === 'string' && call.id !== ''
@@ -122,7 +122,17 @@ function decodeParts(
         name: call.name,
         // An object on the wire, so there is no verbatim string to keep.
         arguments: call.args ?? {},
-      });
+      };
+
+      // **Off the part, not off `call`.** `thoughtSignature` is a sibling key of
+      // `functionCall`, which is exactly why it used to be missed: every other
+      // field in this branch comes from one level deeper. Dropping it makes the
+      // next turn a 400.
+      if (typeof part.thoughtSignature === 'string') {
+        toolCall.signature = part.thoughtSignature;
+      }
+
+      decoded.push(toolCall);
       continue;
     }
 
@@ -265,7 +275,13 @@ export function encodeGenerateResponse(res: HelixResponse): WireResponse {
       }
       if (part.type === 'tool_call') {
         parts.push({
+          // No `id`: Gemini ignores it and correlates by name (**asymmetry 1**).
           functionCall: { name: part.name, args: part.arguments ?? {} },
+          // Sibling of `functionCall`, like the wire has it — the same placement
+          // the reasoning branch above uses.
+          ...(part.signature !== undefined && {
+            thoughtSignature: part.signature,
+          }),
         });
         continue;
       }

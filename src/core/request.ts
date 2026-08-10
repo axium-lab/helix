@@ -70,6 +70,13 @@ export interface InputToolCall {
   name: string;
   arguments: unknown;
   raw_arguments?: string;
+  /**
+   * The replay half of `OutputToolCall.signature`, and the field that makes a
+   * multi-turn tool exchange work on `generateContent` at all: without it the
+   * second turn is a 400. See `OutputToolCall.signature` for the measurement and
+   * for why this lives on the call rather than on a reasoning block.
+   */
+  signature?: string;
 }
 
 /**

@@ -45,6 +45,22 @@ export interface OutputToolCall {
   name: string;
   arguments: unknown;
   raw_arguments?: string;
+  /**
+   * Opaque token the provider requires echoed back when this call is replayed.
+   *
+   * The same idea as `OutputReasoning.signature`, but it belongs to the *call*
+   * rather than to a reasoning block, because that is where Gemini puts it:
+   * `thoughtSignature` is a **sibling key of `functionCall`** inside one part, not
+   * a field of a separate thought. Measured against `gemini-3.6-flash` on
+   * 2026-08-10 — replaying the call without it answers `400 Function call is
+   * missing a thought_signature in functionCall parts`, and the `id` makes no
+   * difference either way.
+   *
+   * Note it is **not** used on Gemini's Interactions surface, which carries the
+   * signature on a `thought` step and reads it into `InputReasoning` instead.
+   * Never synthesise one.
+   */
+  signature?: string;
 }
 
 /**

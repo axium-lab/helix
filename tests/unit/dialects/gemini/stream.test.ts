@@ -214,3 +214,89 @@ describe('gemini streaming — agrees with OpenAI', () => {
     expect(fromGemini.status).toBe(fromOpenAI.status);
   });
 });
+
+describe('gemini streaming — the thoughtSignature survives', () => {
+  /**
+   * Same defect as the non-streaming path: a caller who reads a stream and then
+   * replays the call needs the signature, or the second turn is a 400.
+   *
+   * Nothing extra is needed to keep it: `ResponseAccumulator.finalisePart` only
+   * overwrites `arguments` and `raw_arguments` when a block closes, so a field set
+   * on the opening part reaches `response.done` untouched.
+   */
+  const SIGNED_TOOL_STREAM =
+    'data: {"candidates":[{"content":{"parts":[{"functionCall":{"name":"get_weather",' +
+    '"args":{"city":"Paris"}},"thoughtSignature":"sig-stream"}],"role":"model"},"index":0}],' +
+    '"modelVersion":"gemini-3.6-flash","responseId":"r1"}\n\n' +
+    'data: {"candidates":[{"content":{"parts":[]},"finishReason":"STOP","index":0}],' +
+    '"usageMetadata":{"promptTokenCount":8,"candidatesTokenCount":4,"totalTokenCount":12},' +
+    '"modelVersion":"gemini-3.6-flash","responseId":"r1"}\n\n';
+
+  it('seeds it on the opening content.start', async () => {
+    const events = await collect(
+      geminiDialect.decodeStream(sseOf(SIGNED_TOOL_STREAM), op()),
+    );
+    const start = events.find((e) => e.type === 'content.start');
+
+    expect(start?.type === 'content.start' && start.part).toMatchObject({
+      type: 'tool_call',
+      name: 'get_weather',
+      signature: 'sig-stream',
+    });
+  });
+
+  it('reaches the accumulated response, alongside the parsed arguments', async () => {
+    const res = await eventsToResponse(
+      geminiDialect.decodeStream(sseOf(SIGNED_TOOL_STREAM), op()),
+      'gemini',
+    );
+    const call = res.output[0]?.content.find(
+      (p): p is OutputToolCall => p.type === 'tool_call',
+    );
+
+    expect(call?.signature).toBe('sig-stream');
+    // finalisePart still did its job.
+    expect(call?.arguments).toEqual({ city: 'Paris' });
+  });
+
+  it('re-emits it as a sibling of functionCall when encoding a stream', async () => {
+    const bytes: Uint8Array[] = [];
+    for await (const chunk of geminiDialect.encodeStream(
+      geminiDialect.decodeStream(sseOf(SIGNED_TOOL_STREAM), op()),
+      op(),
+    )) {
+      bytes.push(chunk);
+    }
+
+    const frames = new TextDecoder()
+      .decode(new Uint8Array(bytes.flatMap((b) => [...b])))
+      .split('\n\n')
+      .filter((f) => f.startsWith('data: '))
+      .map((f) => JSON.parse(f.slice('data: '.length)));
+
+    const part = frames
+      .flatMap((f) => f.candidates?.[0]?.content?.parts ?? [])
+      .find((p: Record<string, unknown>) => p.functionCall !== undefined);
+
+    expect(part.thoughtSignature).toBe('sig-stream');
+    expect(part.functionCall).toEqual({
+      name: 'get_weather',
+      args: { city: 'Paris' },
+    });
+  });
+
+  it('omits it when the frame carries none', async () => {
+    const res = await eventsToResponse(
+      geminiDialect.decodeStream(
+        sseOf(SIGNED_TOOL_STREAM.replace(',"thoughtSignature":"sig-stream"', '')),
+        op(),
+      ),
+      'gemini',
+    );
+    const call = res.output[0]?.content.find(
+      (p): p is OutputToolCall => p.type === 'tool_call',
+    );
+
+    expect(call).not.toHaveProperty('signature');
+  });
+});

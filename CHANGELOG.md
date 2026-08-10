@@ -13,6 +13,27 @@ map of provider quirks; it is neither compiled nor tested. See
 [`README.md`](./README.md) for what is and is not supported, and
 [`CONCEPTS.md`](./CONCEPTS.md) for the design.
 
+### Fixed
+
+- **Gemini multi-turn tool use.** Every tool exchange against `generateContent`
+  failed on the second turn with `400 Function call is missing a
+  thought_signature in functionCall parts`: Gemini 3.x attaches a
+  `thoughtSignature` to the `functionCall` part and requires it back when the call
+  is replayed, and the dialect read that key only off *reasoning* parts —
+  `thoughtSignature` is a **sibling of `functionCall`**, not a field inside it, so
+  every other field in that branch came from one level deeper and this one was
+  missed.
+
+  `OutputToolCall.signature` and `InputToolCall.signature` now carry it, and both
+  the blocking and the streaming encoders re-emit it beside `functionCall`. Since
+  `OutputToolCall` and `InputToolCall` are the same shape, replaying a call is
+  still a move rather than a conversion — callers need no special handling.
+
+  Measured against `gemini-3.6-flash`: **the signature is necessary and
+  sufficient.** Replaying with the `id` but no signature still fails, and the `id`
+  itself is ignored — Gemini answers 200 with a foreign id, a synthesised one, or
+  none at all — so the encoder still sends no `id` and **asymmetry 1 stands**.
+
 ### Added
 
 - **Gemini's Interactions API**, as a second surface of the `gemini` dialect —
