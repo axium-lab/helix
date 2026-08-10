@@ -234,3 +234,90 @@ describe('gemini routes — files', () => {
     });
   });
 });
+
+describe('gemini routes — interactions', () => {
+  /** A real id: base64url, so `-` and `_` have to survive. */
+  const ID = 'v1_ChdPU0F4YWFtNkFwS2kxZThQZ05lbXdROBIX-abc';
+
+  it('matches the collection path, carrying no data of its own', () => {
+    // The opposite of `generateContent`: the model and the streaming flag are
+    // back in the body, so the route match has nothing to carry.
+    expect(matchRoute('POST', '/v1beta/interactions')).toEqual({
+      operation: 'responses.create',
+      surface: 'gemini.interactions',
+    });
+  });
+
+  it('does not ask for alt=sse, because streaming is a body flag here', () => {
+    const route = routeFor({
+      operation: 'responses.create',
+      surface: 'gemini.interactions',
+    });
+    expect(route.path).toBe('/v1beta/interactions');
+    expect(route.query).toBeUndefined();
+  });
+
+  it('matches the three lifecycle verbs', () => {
+    expect(matchRoute('GET', `/v1beta/interactions/${ID}`)).toEqual({
+      operation: 'responses.get',
+      surface: 'gemini.interactions',
+      responseId: ID,
+    });
+    expect(matchRoute('DELETE', `/v1beta/interactions/${ID}`)).toEqual({
+      operation: 'responses.delete',
+      surface: 'gemini.interactions',
+      responseId: ID,
+    });
+    expect(matchRoute('POST', `/v1beta/interactions/${ID}/cancel`)).toEqual({
+      operation: 'responses.cancel',
+      surface: 'gemini.interactions',
+      responseId: ID,
+    });
+  });
+
+  it('reads cancel as a path segment, not as a custom verb', () => {
+    // `:cancel` is the form you would predict from `:generateContent`, and it is
+    // wrong — the API spells this one `/cancel`.
+    expect(matchRoute('POST', `/v1beta/interactions/${ID}:cancel`)).toBeNull();
+  });
+
+  it('rejects malformed interaction paths', () => {
+    expect(matchRoute('GET', '/v1beta/interactions/')).toBeNull();
+    expect(matchRoute('GET', '/v1beta/interactions/a/b')).toBeNull();
+    expect(matchRoute('POST', '/v1beta/interactions/cancel/x')).toBeNull();
+    // The collection itself is not listable.
+    expect(matchRoute('GET', '/v1beta/interactions')).toBeNull();
+  });
+
+  it('does not shadow the generateContent surface', () => {
+    // Both are POSTs on the same dialect; the older one must keep working.
+    expect(
+      matchRoute('POST', '/v1beta/models/gemini-3.6-flash:generateContent'),
+    ).toMatchObject({ surface: 'gemini.generate' });
+  });
+
+  it('round-trips every interactions route', () => {
+    const cases: RouteMatch[] = [
+      { operation: 'responses.create', surface: 'gemini.interactions' },
+      {
+        operation: 'responses.get',
+        surface: 'gemini.interactions',
+        responseId: ID,
+      },
+      {
+        operation: 'responses.cancel',
+        surface: 'gemini.interactions',
+        responseId: ID,
+      },
+      {
+        operation: 'responses.delete',
+        surface: 'gemini.interactions',
+        responseId: ID,
+      },
+    ];
+    for (const match of cases) {
+      const { method, path } = routeFor(match);
+      expect(matchRoute(method, path)).toEqual(match);
+    }
+  });
+});

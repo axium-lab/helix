@@ -32,8 +32,18 @@ export type WireSurface =
   | 'openai.responses'
   /** `POST /v1/messages` */
   | 'anthropic.messages'
-  /** `POST /v1beta/models/{model}:generateContent` */
+  /** `POST /v1beta/models/{model}:generateContent` — Gemini's original surface. */
   | 'gemini.generate'
+  /**
+   * `POST /v1beta/interactions` — Gemini's Interactions API, which Google
+   * recommends for new work.
+   *
+   * Not a renaming of `gemini.generate`: the conversation is a flat list of
+   * `Step`s rather than role-tagged `Content`s, tool calls and their results are
+   * steps of their own instead of parts inside a message, and the interaction is
+   * a **stored resource** with an id that can be fetched, cancelled and deleted.
+   */
+  | 'gemini.interactions'
   | (string & {});
 
 /**

@@ -22,6 +22,18 @@ export interface Capabilities {
   models: boolean;
   /** Accepts tool/function definitions. */
   tools: boolean;
+  /**
+   * Keeps responses as fetchable resources, so `responses.get`, `.cancel` and
+   * `.delete` work and `store` / `background` / `previous_response_id` mean
+   * something.
+   *
+   * True when the endpoint serves **at least one** surface that stores, which is
+   * the useful question for a caller deciding whether to reach for these calls
+   * at all. Google AI Studio qualifies through Interactions even though its
+   * `generateContent` surface answers and forgets; whether a given request took
+   * the stateful path is settled by the surface, not here.
+   */
+  responseState: boolean;
 }
 
 /**
@@ -36,4 +48,5 @@ export const FULL_CAPABILITIES: Capabilities = {
   files: true,
   models: true,
   tools: true,
+  responseState: true,
 };

@@ -11,6 +11,7 @@
  */
 
 import type { WireRequest } from './wire.js';
+import type { WireSurface } from './surface.js';
 
 /**
  * `unsupported_param` — a request field the target cannot express.
@@ -45,6 +46,19 @@ export interface HelixWarning {
  */
 export interface EncodeOptions {
   onUnsupported?: 'ignore' | 'warn' | 'throw';
+  /**
+   * Which of the target dialect's surfaces to emit on.
+   *
+   * Without this, `encodeRequest` infers the surface from `op.source.surface` —
+   * good enough while a same-dialect round trip was the only way to reach a
+   * second surface, but there was no way to say "send this to Gemini's
+   * Interactions API" when the request arrived as OpenAI chat.
+   *
+   * A surface belonging to another dialect is ignored rather than an error: the
+   * field is a *preference*, and each dialect only recognises its own values.
+   * That keeps one `EncodeOptions` usable across a fan-out to several providers.
+   */
+  surface?: WireSurface;
 }
 
 /**

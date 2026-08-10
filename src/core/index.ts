@@ -46,6 +46,7 @@ export type {
   InputFile,
   InputToolCall,
   InputToolResult,
+  InputReasoning,
   HelixTool,
   HelixToolChoice,
   HelixResponseFormat,

@@ -40,6 +40,21 @@ export type DecodedOperation =
       stream: boolean;
       request: HelixRequest;
     }
+  /**
+   * The three that only exist where a response is a **stored resource**.
+   *
+   * Named `responses.*` rather than after any provider's noun: Gemini calls the
+   * resource an interaction and OpenAI calls it a response, but both expose the
+   * same three verbs over an id, so the IR keeps its own vocabulary — the same
+   * reason `HelixRole` has no `model` arm.
+   *
+   * A dialect whose surface does not store anything answers these with a
+   * `server_error`, which is what both dialects' `requireGeneration` already does
+   * for any operation they do not implement.
+   */
+  | { operation: 'responses.get'; responseId: string }
+  | { operation: 'responses.cancel'; responseId: string }
+  | { operation: 'responses.delete'; responseId: string }
   | { operation: 'models.list' }
   | { operation: 'models.get'; model: string }
   | { operation: 'files.create'; file: FilesCreateParams }
@@ -71,6 +86,16 @@ export type DecodedRequest = DecodedOperation & { source: RequestSource };
  */
 export type DecodedResponse =
   | { operation: 'responses.create'; response: HelixResponse }
+  /**
+   * `get` and `cancel` both answer with the interaction itself — cancelling
+   * returns the resource in its `cancelled` state, not an acknowledgement — so
+   * both carry a full `HelixResponse`. `delete` answers with an empty body, and
+   * takes the same `{ id, deleted }` shape as `files.delete` for the same reason:
+   * the id has to come from the request, since the response does not carry it.
+   */
+  | { operation: 'responses.get'; response: HelixResponse }
+  | { operation: 'responses.cancel'; response: HelixResponse }
+  | { operation: 'responses.delete'; deleted: { id: string; deleted: true } }
   | { operation: 'models.list'; models: ModelInfo[] }
   | { operation: 'models.get'; model: ModelInfo }
   | { operation: 'files.create'; file: FileObject }

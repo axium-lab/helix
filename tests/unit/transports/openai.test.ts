@@ -29,6 +29,7 @@ describe('OpenAITransport', () => {
       files: true,
       models: true,
       tools: true,
+      responseState: true,
     });
   });
 
@@ -183,7 +184,9 @@ describe('OpenAICompatibleTransport', () => {
     // /chat/completions and nothing else.
     const transport = new OpenAICompatibleTransport({
       baseUrl: 'https://vendor.example/v1',
-      capabilities: { files: false, models: false },
+      // A `/chat/completions`-only vendor stores nothing either, which is what
+      // `responseState: false` says.
+      capabilities: { files: false, models: false, responseState: false },
     });
 
     expect(transport.capabilities).toEqual({
@@ -191,6 +194,7 @@ describe('OpenAICompatibleTransport', () => {
       files: false,
       models: false,
       tools: true,
+      responseState: false,
     });
   });
 

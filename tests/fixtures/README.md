@@ -18,12 +18,29 @@ cross-dialect test table-driven (`from × to × case`).
 | `truncated.response.json` | hand-written to spec — llm-mock ignores `max_tokens` |
 | `refusal.response.json` | hand-written to spec |
 | `rate-limit.error.json` | hand-written to spec |
+| `interactions-simple.request.json` | hand-written (it is our input) |
+| `interactions-simple.response.json` | **captured** from llm-mock |
+| `interactions-stream.sse.txt` | **captured** from llm-mock |
+| `interactions-tool-roundtrip.*` | hand-written to spec — llm-mock ignores `tools` |
+
+The `interactions-` prefix marks the second Gemini surface, the same way
+`responses-` marks OpenAI's — two wire formats per dialect, so the filename has to
+say which one. They are **not** part of the `from × to × case` matrix, because
+`interactions-*` has no OpenAI counterpart; the cross-surface cases live in
+`tests/unit/cross-dialect.test.ts` under "reaching the Interactions surface".
 
 llm-mock `0.7.0` is an echo server with real auth validation. It faithfully
 reproduces each dialect's success shape and each dialect's native auth-error
 shape, but it ignores `tools`, ignores `max_tokens`, accepts any model id, and
 exposes no scenario triggers (tried: `x-mock-status`, `x-mock-scenario`,
 `x-llm-mock-status` headers and in-prompt markers).
+
+It **does** serve the Interactions surface, including the lifecycle verbs — at
+`/gemini/v1beta/interactions`, under the same `/gemini` prefix `MOCK.geminiBaseUrl`
+already uses. Verified 2026-08-10, which is why `tests/mock/interactions.test.ts`
+exists rather than the surface resting on unit fixtures alone. Its `GET` is
+stateless: it synthesises a deterministic reply instead of returning what was
+stored, so it proves the route and the shape, not the persistence.
 
 **The hand-written files are unverified against a real provider.** Confirm them
 against OpenAI and Gemini before treating a failing cross-dialect test as a bug in
