@@ -68,18 +68,10 @@ interface RoundTrip {
   second: HelixResponse;
 }
 
-/**
- * The whole exchange, written once.
- *
- * Note the replay: `call` goes back in verbatim as assistant content, because
- * `OutputToolCall` and `InputToolCall` are the same shape — a move, not a
- * conversion. And the result carries **both** `tool_call_id` and `name`, since
- * OpenAI correlates by id and Gemini has no ids at all and correlates by name.
- */
-async function firstTurn(
-  helix: Helix,
-  model: string,
-): Promise<{ first: HelixResponse; call: OutputToolCall }> {
+
+async function roundTrip(helix: Helix, model: string): Promise<RoundTrip> {
+
+  // first call
   const first = await helix.responses.create({ ...ASK, model });
 
   const call = toolCallsIn(first)[0];
@@ -88,16 +80,8 @@ async function firstTurn(
       `the model answered without calling the tool: ${first.output_text}`,
     );
   }
-  return { first, call };
-}
 
-async function roundTrip(helix: Helix, model: string): Promise<RoundTrip> {
-  const { first, call } = await firstTurn(helix, model);
-
-  const second = await helix.responses.create({
-    ...ASK,
-    model,
-    input: [
+  const input2: HelixRequest['input'] = [
       ...ASK.input,
       { role: 'assistant', content: [call] },
       {
@@ -111,7 +95,17 @@ async function roundTrip(helix: Helix, model: string): Promise<RoundTrip> {
           },
         ],
       },
-    ],
+    ];
+
+    console.log('------------- input2 -------------');
+    console.log(JSON.stringify(input2, null, 2));
+    console.log('----------------------------------');
+
+  // Second call
+  const second = await helix.responses.create({
+    ...ASK,
+    model,
+    input: input2
   });
 
   return { first, call, second };
@@ -177,55 +171,33 @@ describe.skipIf(NO_GEMINI_KEY)(
     const { helix } = geminiProbe();
 
     it(
-      'asks for the tool',
-      async () => {
-        const { first, call } = await firstTurn(helix, GEMINI_MODEL);
-
-        console.log('------------- gemini / tools -------------');
-        console.log({
-          id: call.id,
-          name: call.name,
-          arguments: call.arguments,
-          raw_arguments:
-            call.raw_arguments ?? '(none — provider sent an object)',
-        });
-        console.log('-----------------------------------------');
-
-        expectToolRequested(first, call);
-        // Gemini sends `args` as an object, so there is no original string.
-        expect(call.raw_arguments).toBeUndefined();
-      },
-      TIMEOUT_MS,
-    );
-
-    /**
-     * Was `it.fails` until the signature was wired through.
-     *
-     * Gemini 3.x attaches a `thoughtSignature` to the `functionCall` part and
-     * requires it back when that call is replayed; the dialect used to read that
-     * key only off reasoning parts, so the second turn came back as
-     * `400 Function call is missing a thought_signature in functionCall parts`.
-     * `OutputToolCall.signature` now carries it and the encoder re-emits it as a
-     * sibling of `functionCall`.
-     *
-     * Measured against `gemini-3.6-flash` on 2026-08-10: the signature is
-     * **necessary and sufficient** — replaying with it succeeds, replaying with the
-     * `id` but no signature still fails, and the `id` is ignored either way.
-     *
-     * `roundTrip` replays `call` verbatim, which is what makes this work without
-     * any special handling by the caller: `OutputToolCall` and `InputToolCall` are
-     * the same shape, signature included.
-     */
-    it(
-      'completes the round trip',
+      'calls the tool and uses the result',
       async () => {
         const trip = await roundTrip(helix, GEMINI_MODEL);
+        report('gemini', trip);
         expectToolRoundTrip(trip);
 
-        // The field that unblocked it. Absent would mean the provider stopped
-        // sending one, not that the fix regressed.
+        // Gemini sends `args` as an object, so there is no original string.
+        expect(trip.call.raw_arguments).toBeUndefined();
+
+        /**
+         * The field that made the second turn possible at all.
+         *
+         * Gemini 3.x attaches a `thoughtSignature` to the `functionCall` part and
+         * requires it back when that call is replayed; while the dialect read that
+         * key only off reasoning parts, this test was `it.fails` with
+         * `400 Function call is missing a thought_signature in functionCall parts`.
+         *
+         * Measured against `gemini-3.6-flash` on 2026-08-10: the signature is
+         * **necessary and sufficient** — replaying with it succeeds, replaying with
+         * the `id` but no signature still fails, and the `id` is ignored either way.
+         *
+         * `roundTrip` replays `call` verbatim, which is what makes this work with no
+         * special handling by the caller: `OutputToolCall` and `InputToolCall` are
+         * the same shape, signature included. Missing here would mean the provider
+         * stopped sending one, not that the fix regressed.
+         */
         expect(trip.call.signature).toBeTypeOf('string');
-        report('gemini', trip);
       },
       TIMEOUT_MS,
     );
