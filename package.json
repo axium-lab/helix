@@ -2,8 +2,8 @@
   "name": "@axium-lab/helix",
   "version": "0.2.0",
   "description": "Dialect translation across LLM providers (OpenAI, Anthropic, Gemini) plus a provider-agnostic SDK",
-  "license": "UNLICENSED",
-  "author": "pierslabs",
+  "license": "MIT",
+  "author": "Axium Lab",
   "type": "module",
   "engines": {
     "node": ">=22"
