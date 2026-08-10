@@ -15,29 +15,17 @@ import {
   geminiProbe,
 } from './shared.js';
 
-/**
- * One streamed request, sent to both providers.
- *
- *   npm run test:manual -- streaming
- *
- * The two SSE formats have nothing in common. OpenAI's `chat/completions` emits
- * anonymous `chat.completion.chunk` objects and closes with a `[DONE]` sentinel;
- * Gemini emits whole `GenerateContentResponse` objects over `?alt=sse` and closes
- * with nothing at all. Both arrive here as the same seven `HelixEvent` types.
- */
+
 const PROMPT: Omit<HelixRequest, 'model'> = {
   instructions: 'Be concise. No preamble.',
   input: [
     {
       role: 'user',
       content: [
-        // Long enough that both providers usually chop it into several deltas,
-        // which is what makes the histogram below worth reading.
         { type: 'input_text', text: 'Count from 1 to 20, one number per line.' },
       ],
     },
   ],
-  // Room for the reasoning the Gemini 3.x models spend before the first token.
   max_output_tokens: 512,
 };
 
@@ -47,13 +35,19 @@ interface Drained {
   done: HelixResponse | undefined;
 }
 
-/** Consumes a stream, keeping only what both providers must agree on. */
 async function drain(events: AsyncIterable<HelixEvent>): Promise<Drained> {
+
   const types: string[] = [];
   let text = '';
   let done: HelixResponse | undefined;
 
   for await (const event of events) {
+
+  console.log('------------- drain -------------');
+  console.log(event);
+  console.log('---------------------------------');
+
+
     types.push(event.type);
 
     if (event.type === 'content.delta' && event.delta.type === 'text') {
@@ -84,7 +78,6 @@ function expectWellFormedStream(r: Drained): void {
   expect(r.done?.output_text).toBe(r.text);
 }
 
-/** Which event types showed up, and how many of each. */
 function histogram(types: string[]): Record<string, number> {
   return types.reduce<Record<string, number>>(
     (acc, t) => ({ ...acc, [t]: (acc[t] ?? 0) + 1 }),
