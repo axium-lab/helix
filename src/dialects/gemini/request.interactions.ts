@@ -490,9 +490,15 @@ function decodeTools(tools: unknown): {
 
 /**
  * `response_format` is a union, and may be an array of them for multimodal
- * output. Only the JSON-schema arm maps to the IR's `text.format`; the rest ride
- * along in `passthrough`, since `response_format` stays in `KNOWN_FIELDS` only
- * when it was understood.
+ * output. Only the `text` arm has an IR representation.
+ *
+ * **The mime type is what selects JSON**, with or without a schema, so it has to
+ * be read: a `schema` is scoped to `application/json` and a bare
+ * `mime_type: 'application/json'` is the schema-less JSON mode.
+ *
+ * **Known defect, see `por-arreglar.md`:** the `audio`/`image`/`video` arms and
+ * the trailing entries of an array are dropped silently. `response_format` is in
+ * `KNOWN_FIELDS`, so they do not reach `passthrough` either.
  */
 function decodeResponseFormat(format: unknown): HelixResponseFormat | undefined {
   const first = Array.isArray(format) ? format[0] : format;
@@ -504,10 +510,11 @@ function decodeResponseFormat(format: unknown): HelixResponseFormat | undefined 
       type: 'json_schema',
       // Asymmetry 9 again: Gemini schemas are unnamed, so a placeholder keeps the
       // IR valid.
-      name: typeof f.name === 'string' ? f.name : 'response',
+      name: 'response',
       schema: f.schema as object,
     };
   }
+  if (f.mime_type === 'application/json') return { type: 'json_object' };
   if (f.type === 'text') return { type: 'text' };
   return undefined;
 }
@@ -825,6 +832,13 @@ function encodeToolChoice(choice: HelixToolChoice | undefined): unknown {
   return { allowed_tools: { mode: 'any', tools: [choice.name] } };
 }
 
+/**
+ * **There is no `json` arm.** `ResponseFormat` is a `oneOf` over `text`, `audio`,
+ * `image` and `video`, each discriminated by a `const` type, and structured
+ * output is asked for through the *text* one. What selects JSON is `mime_type`,
+ * not `type` — a `schema` without it is inert, since the spec scopes it to
+ * "Only applicable when mime_type is application/json".
+ */
 function encodeResponseFormat(
   format: HelixResponseFormat | undefined,
   warn: Warn,
@@ -833,9 +847,16 @@ function encodeResponseFormat(
 
   if (format.type === 'json_schema') {
     const encoded: Record<string, unknown> = {
-      type: 'json',
+      type: 'text',
+      mime_type: 'application/json',
       schema: sanitiseSchema(format.schema, warn),
     };
+    // Asymmetry 9, same as `gemini.generate`: Gemini schemas are unnamed.
+    warn(
+      'lossy_conversion',
+      `Gemini response schemas are unnamed; the schema name '${format.name}' was dropped.`,
+      'text.format.name',
+    );
     if (format.strict !== undefined) {
       warn(
         'unsupported_param',
@@ -846,17 +867,15 @@ function encodeResponseFormat(
     return encoded;
   }
 
+  // Schema-less JSON *is* expressible: the mime type carries the mode, and only
+  // `type` is required, so leaving `schema` out is the whole of it.
   if (format.type === 'json_object') {
-    // No schema-less JSON mode here: `response_format` is schema-driven, and the
-    // old `response_mime_type` is deprecated in this API.
-    warn(
-      'unsupported_param',
-      'Interactions has no schema-less JSON mode; text.format was dropped. Supply a json_schema instead.',
-      'text.format',
-    );
-    return undefined;
+    return { type: 'text', mime_type: 'application/json' };
   }
 
+  // No `mime_type` on purpose. `text/plain` is the default, and stating it would
+  // invent an intent the IR never held — this way `{type:'text'}` round trips
+  // byte for byte.
   return { type: 'text' };
 }
 
