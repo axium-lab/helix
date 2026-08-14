@@ -6,7 +6,36 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 with pre-1.0 conventions: minor bumps signal BREAKING changes; patch bumps are safe.
 
-## [Unreleased]
+## [0.2.1] — 2026-08-14
+
+### Fixed
+
+- **Structured output on `gemini.interactions`.** Every request carrying
+  `text.format` came back **400** — *"The value 'json' is not supported for 'type'
+  at 'response_format'"* — so the surface could not do structured output at all.
+  The encoder emitted `{ type: 'json', schema }`, and Google's `ResponseFormat` is
+  a `oneOf` over `text`, `audio`, `image` and `video` with no `json` arm. What
+  selects JSON is **`mime_type`**, not `type`, and the spec scopes `schema` to it
+  ("Only applicable when mime_type is application/json"), so the schema was inert
+  besides.
+
+  `json_schema` now encodes as `{ type: 'text', mime_type: 'application/json',
+  schema }`, and reports the dropped schema name the same way `generateContent`
+  does. The decoder reads `mime_type`, which it never looked at: a client asking
+  for `{ type: 'text', mime_type: 'application/json' }` was handed plain text.
+
+  **`json_object` is no longer dropped.** It used to warn that the surface had no
+  schema-less JSON mode, which was wrong — `schema` is optional and only `type` is
+  required, so the mime type on its own *is* that mode. This is the path an OpenAI
+  client takes with `response_format: { type: 'json_object' }`, and it was losing
+  the request's intent on the way to a Gemini provider.
+
+  Three things hid it, all now closed: Helix raised no warning, so nothing was
+  visible until the provider answered; `api.llm-mock.dev` ignores `response_format`
+  entirely and answers 200 to the broken shape and the valid one alike; and the
+  manual tier covered `gemini.generate` but not this surface.
+
+## [0.2.0] — 2026-08-10
 
 **`0.2.0` is a complete rewrite.** v0.1 is frozen under `old_code/` as a reference
 map of provider quirks; it is neither compiled nor tested. See

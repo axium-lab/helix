@@ -454,6 +454,47 @@ describe('cross-dialect — reaching the Interactions surface', () => {
     expect(warnings.map((w) => w.param)).not.toContain('temperature');
   });
 
+  it('carries structured output from OpenAI to Interactions', () => {
+    // The case Axium hit: the schema arrived intact and left as a discriminator
+    // the API has no arm for, so the model answered in prose.
+    const schema = {
+      type: 'object',
+      properties: { city: { type: 'string' } },
+      required: ['city'],
+    };
+    const wire = adapters.openai.request('simple');
+    (wire.body as Record<string, unknown>).response_format = {
+      type: 'json_schema',
+      json_schema: { name: 'event', schema },
+    };
+
+    const op = openaiDialect.decodeRequest(wire);
+    const { wire: out } = geminiDialect.encodeRequest(op, INTERACTIONS);
+    const body = out.body as Record<string, unknown>;
+
+    // Google asks for JSON through the *text* arm; `mime_type` is what selects it.
+    expect(body.response_format).toEqual({
+      type: 'text',
+      mime_type: 'application/json',
+      schema,
+    });
+  });
+
+  it('carries a schema-less json_object from OpenAI to Interactions', () => {
+    // Used to be dropped outright, on the false grounds that the surface had no
+    // schema-less mode. The mime type on its own is exactly that mode.
+    const wire = adapters.openai.request('simple');
+    (wire.body as Record<string, unknown>).response_format = { type: 'json_object' };
+
+    const op = openaiDialect.decodeRequest(wire);
+    const { wire: out } = geminiDialect.encodeRequest(op, INTERACTIONS);
+
+    expect((out.body as Record<string, unknown>).response_format).toEqual({
+      type: 'text',
+      mime_type: 'application/json',
+    });
+  });
+
   it('carries a tool call from OpenAI to Interactions as sibling steps', () => {
     // The structural difference, end to end: what OpenAI nests inside a message
     // becomes a flat run of steps.

@@ -4,7 +4,11 @@ import {
   encodeInteractionsBody,
 } from '../../../../src/dialects/gemini/request.interactions.js';
 import { isHelixError } from '../../../../src/core/index.js';
-import type { HelixRequest, InputToolCall } from '../../../../src/core/index.js';
+import type {
+  HelixRequest,
+  HelixResponseFormat,
+  InputToolCall,
+} from '../../../../src/core/index.js';
 import { loadFixture } from '../../../helpers/fixtures.js';
 
 const SIMPLE = 'interactions-simple.request.json';
@@ -508,13 +512,72 @@ describe('interactions request — encode', () => {
     expect(warnings.map((w) => w.code)).toContain('lossy_conversion');
   });
 
-  it('warns that there is no schema-less JSON mode', () => {
+  it('asks for structured output through the text arm, not a json one', () => {
+    const schema = {
+      type: 'object',
+      properties: { city: { type: 'string' } },
+      required: ['city'],
+    };
+    const { body } = encodeInteractionsBody(
+      { ...base, text: { format: { type: 'json_schema', name: 'event', schema } } },
+      false,
+    );
+
+    // `mime_type` is what selects JSON; the schema is inert without it.
+    expect(body.response_format).toEqual({
+      type: 'text',
+      mime_type: 'application/json',
+      schema,
+    });
+  });
+
+  it('never emits a json discriminator, which the API has no arm for', () => {
+    // A literal that slips in easily, so deny it by name.
+    const { body } = encodeInteractionsBody(
+      {
+        ...base,
+        text: { format: { type: 'json_schema', name: 'event', schema: { type: 'object' } } },
+      },
+      false,
+    );
+    expect(JSON.stringify(body)).not.toContain('"type":"json"');
+  });
+
+  it('warns that the schema name is dropped, as generateContent does', () => {
+    const { warnings } = encodeInteractionsBody(
+      {
+        ...base,
+        text: { format: { type: 'json_schema', name: 'event', schema: { type: 'object' } } },
+      },
+      false,
+    );
+    const name = warnings.find((w) => w.param === 'text.format.name');
+    expect(name?.code).toBe('lossy_conversion');
+    expect(name?.message).toContain('event');
+  });
+
+  it('expresses schema-less JSON with the mime type alone', () => {
+    // The arriving shape when an OpenAI client sent
+    // `response_format: { type: 'json_object' }`.
     const { body, warnings } = encodeInteractionsBody(
       { ...base, text: { format: { type: 'json_object' } } },
       false,
     );
-    expect(body.response_format).toBeUndefined();
-    expect(warnings.map((w) => w.param)).toContain('text.format');
+
+    expect(body.response_format).toEqual({
+      type: 'text',
+      mime_type: 'application/json',
+    });
+    // Nothing was lost, so nothing to report.
+    expect(warnings).toEqual([]);
+  });
+
+  it('leaves the mime type off plain text, which is the default', () => {
+    const { body } = encodeInteractionsBody(
+      { ...base, text: { format: { type: 'text' } } },
+      false,
+    );
+    expect(body.response_format).toEqual({ type: 'text' });
   });
 
   it('does not leak its private passthrough keys onto the wire', () => {
@@ -534,6 +597,81 @@ describe('interactions request — encode', () => {
     expect(body.__gemini_native_tools).toBeUndefined();
     expect(body.service_tier).toBe('standard');
   });
+});
+
+describe('interactions request — response_format', () => {
+  const SCHEMA = {
+    type: 'object',
+    properties: { city: { type: 'string' } },
+    required: ['city'],
+  };
+
+  const cases: {
+    label: string;
+    wire: Record<string, unknown>;
+    ir: HelixResponseFormat;
+    back: Record<string, unknown>;
+  }[] = [
+    {
+      label: 'a schema, which the mime type is what activates',
+      wire: { type: 'text', mime_type: 'application/json', schema: SCHEMA },
+      ir: { type: 'json_schema', name: 'response', schema: SCHEMA },
+      back: { type: 'text', mime_type: 'application/json', schema: SCHEMA },
+    },
+    {
+      label: 'the mime type on its own, which is schema-less JSON',
+      wire: { type: 'text', mime_type: 'application/json' },
+      ir: { type: 'json_object' },
+      back: { type: 'text', mime_type: 'application/json' },
+    },
+    {
+      label: 'an explicit text/plain',
+      wire: { type: 'text', mime_type: 'text/plain' },
+      ir: { type: 'text' },
+      // The default, so it comes back implied rather than restated.
+      back: { type: 'text' },
+    },
+    {
+      label: 'a bare text format',
+      wire: { type: 'text' },
+      ir: { type: 'text' },
+      back: { type: 'text' },
+    },
+  ];
+
+  for (const { label, wire, ir, back } of cases) {
+    it(`reads ${label}`, () => {
+      const { request } = decodeInteractionsBody({
+        model: 'm',
+        input: 'hi',
+        response_format: wire,
+      });
+      expect(request.text?.format).toEqual(ir);
+    });
+
+    it(`writes ${label} back out`, () => {
+      const { body } = encodeInteractionsBody(
+        { model: 'm', input: [], text: { format: ir } },
+        false,
+      );
+      expect(body.response_format).toEqual(back);
+    });
+  }
+
+  it('survives the round trip the decoder used to break', () => {
+    // `encode(decode(x)) !== x` within one dialect: the decoder accepted the
+    // valid shape and the encoder could not rebuild it.
+    const wire = {
+      model: 'gemini-3.6-flash',
+      input: 'Alice and Bob are going to a science fair on Friday.',
+      response_format: { type: 'text', mime_type: 'application/json', schema: SCHEMA },
+    };
+    const { request, stream } = decodeInteractionsBody(wire);
+    const { body } = encodeInteractionsBody(request, stream);
+
+    expect(body.response_format).toEqual(wire.response_format);
+  });
+
 });
 
 describe('interactions request — round trip', () => {

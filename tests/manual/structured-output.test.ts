@@ -8,6 +8,7 @@ import {
   TIMEOUT_MS,
   openaiProbe,
   geminiProbe,
+  geminiInteractionsProbe,
 } from './shared.js';
 
 /**
@@ -20,10 +21,18 @@ import {
  * built with. The schema is not restated per provider, and neither are the
  * assertions.
  *
- * The two wire formats are nothing alike. OpenAI takes
- * `response_format.json_schema` with a name and a `strict` flag; Gemini takes
+ * The wire formats are nothing alike. OpenAI takes `response_format.json_schema`
+ * with a name and a `strict` flag; `gemini.generate` takes
  * `generationConfig.responseSchema` plus `responseMimeType: 'application/json'`,
- * has no name for a schema and no strict flag at all. Both are reached from here.
+ * has no name for a schema and no strict flag at all; and `gemini.interactions`
+ * takes a third shape again, `response_format: { type: 'text', mime_type, schema }`.
+ * All three are reached from here.
+ *
+ * **The Interactions block is not decoration.** This file used to cover only the
+ * two above, which is how the surface shipped emitting a `type: 'json'` that
+ * Google has no arm for: the request was accepted, the schema ignored, and the
+ * model answered in prose. Only a live call catches that — the mock echoes back
+ * a 200 for the broken shape and the valid one alike.
  */
 const STRUCTURED: Omit<HelixRequest, 'model'> = {
   instructions: 'Reply only with the JSON object the schema describes.',
@@ -123,6 +132,43 @@ describe.skipIf(NO_GEMINI_KEY)(
         // And the interesting half: what could not survive the trip. Gemini has
         // no name for a schema, no strict flag, and rejects `additionalProperties`
         // outright — so all three are reported rather than silently dropped.
+        expect(warnings.map((w) => w.param)).toEqual(
+          expect.arrayContaining([
+            'text.format.name',
+            'text.format.strict',
+            'schema',
+          ]),
+        );
+      },
+      TIMEOUT_MS,
+    );
+  },
+);
+
+describe.skipIf(NO_GEMINI_KEY)(
+  'gemini — interactions structured output (needs HELIX_GEMINI_API_KEY)',
+  () => {
+    const { helix, warnings } = geminiInteractionsProbe();
+
+    it(
+      'returns structured output',
+      async () => {
+        const res = await helix.responses.create({
+          ...STRUCTURED,
+          model: GEMINI_MODEL,
+        });
+
+        console.log('--------- gemini / interactions structured ---------');
+        console.log(res.output_text);
+        console.log('warnings:', warnings);
+        console.log('---------------------------------------------------');
+
+        // The assertion that was missing. Prose here instead of JSON is the bug
+        // report from Axium, reproduced.
+        expectCityFacts(res);
+
+        // The same three losses as the older surface: this one has no schema
+        // name and no strict flag either, and takes the same schema subset.
         expect(warnings.map((w) => w.param)).toEqual(
           expect.arrayContaining([
             'text.format.name',

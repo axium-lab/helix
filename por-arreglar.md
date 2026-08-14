@@ -5,9 +5,112 @@ when its fix lands and its `it.fails` test goes green.
 
 ---
 
-**No open defects.**
+### Non-text `response_format` is dropped in silence on Interactions
+
+`ResponseFormat` is a `oneOf` over `text`, `audio`, `image` and `video`, and may be
+an array of them for multimodal output. `decodeResponseFormat` in
+`src/dialects/gemini/request.interactions.ts` maps the `text` arm and returns
+`undefined` for everything else, with no warning:
+
+```ts
+decodeInteractionsBody({
+  model: 'm', input: 'x',
+  response_format: { type: 'image', aspect_ratio: '16:9' },
+}).request.text            // undefined
+```
+
+`response_format` is in `KNOWN_FIELDS`, so it does not reach `passthrough` either
+— unlike `image_config` and the rest of known gap 5 in
+`src/dialects/gemini/index.ts`, which are unmapped top-level fields and therefore
+ride along by default. The array case loses the trailing entries the same way.
+
+The IR has no arm for non-text output, so mapping it means widening the IR. The
+cheaper half is making the loss visible, and **that is blocked by the defect
+below**: no `decode*` function in the package has a warning channel.
+
+### `passthrough` is forwarded without checking which dialect it came from
+
+`src/core/request.ts` documents the contract as:
+
+> `encodeRequest` decides whether to forward them — which is safe when the target
+> is the same dialect, and a judgement call governed by `EncodeOptions` when it is
+> not.
+
+Neither encoder does that. Both copy every key onto the target body with no test
+beyond a name collision:
+
+```ts
+// src/dialects/openai/request.responses.ts, and the same in
+// src/dialects/gemini/request.interactions.ts
+for (const [key, value] of Object.entries(request.passthrough)) {
+  if (key in body) continue;
+  body[key] = value;              // ← no look at op.source.dialect
+}
+```
+
+So a Gemini-only key crosses to OpenAI verbatim. Worst case is a key both
+dialects use with different meanings — `response_format` is exactly that — where
+the outcome is not a dropped parameter but a request that says something else.
+
+`encodeRequest(op: DecodedRequest, opts)` already receives `op.source.dialect`, so
+the gate is local to the two loops. The other half — reporting what was skipped —
+is what would let the defect above be reported rather than swallowed, since the
+encoder does have a warning channel.
+
+### `HelixResponseStatus` has no `cancelled`, and swallows `queued`
+
+The IR union is `'completed' | 'incomplete' | 'in_progress' | 'failed'`, against
+the eight states Google's `Interaction.status` declares. `toStatus` in
+`src/dialects/gemini/response.interactions.ts` handles four of them and sends the
+rest to `default: 'completed'`:
+
+| Google | IR today | should be |
+| --- | --- | --- |
+| `cancelled` | `failed` | `cancelled` — no other state represents it |
+| `queued` | **`completed`** | `in_progress`, as the OpenAI dialect already does |
+| `budget_exceeded` | **`completed`** | `incomplete` |
+
+`queued` is the worse one: it is the state of a `background: true` interaction, so
+a client polling through a proxy is told its work finished before it started.
+`cancelled` is the more visible one — `POST /v1beta/interactions/{id}/cancel`
+answers 200 with `status: "failed"`, and that field is the operation's only
+observable result.
+
+Adding `cancelled` changes a public type, so it is a minor version, and the
+exhaustive `switch`es that consume it need a pass: `fromStatus` in each dialect,
+`toFinishReason`, and `buildStatus` in `src/core/events-to-response.ts`.
 
 ## Recently closed
+
+### `gemini.interactions` asked for structured output with a `type` that does not exist — fixed 2026-08-14
+
+Every structured-output request on the Interactions surface came back **400**, so
+the surface was unusable for it. Reported from Axium; the encoder emitted a `json`
+discriminator, which Google's `ResponseFormat` has no arm for, and dropped the
+`mime_type` that is what actually selects JSON.
+
+Measured against `gemini-3.6-flash`, live:
+
+| `response_format` sent | |
+|---|---|
+| `{type:'json', schema}` | **400** — *"The value 'json' is not supported for 'type'"* |
+| `{type:'text', mime_type:'application/json', schema}` | **200**, output conforms to the schema |
+
+Three things kept it hidden, all now closed:
+
+- Helix reported **no warning**, so the loss was invisible until the provider
+  answered. The silence was ours, not Google's.
+- `api.llm-mock.dev` **ignores `response_format` entirely** — same 200, same echo,
+  for the broken shape and the valid one. No mock-tier test can catch this class
+  of bug; the assertion has to be on the `wire.body` the encoder produces.
+- `tests/manual/structured-output.test.ts` covered `gemini.generate` and OpenAI
+  but not this surface. It now covers all three.
+
+Note for anyone tempted by a schema-validation test: `ResponseFormat`'s `oneOf`
+carries an open fifth arm (`{"type":"object","additionalProperties":true}`), so a
+strict validator **passes** the broken shape (one branch) and **fails** the valid
+one (two branches). Assert on the shapes, not on the schema.
+
 
 ### Gemini tool round trips dropped `thoughtSignature` — fixed 2026-08-10
 
