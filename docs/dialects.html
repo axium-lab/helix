@@ -293,6 +293,10 @@ res.<span class="tok-fn">status</span>(out.status).<span class="tok-fn">json</sp
             <td><strong>Token accounting.</strong> <code>prompt_tokens</code> vs <code>promptTokenCount</code>.</td>
             <td>Normalised to <code>input_tokens</code> / <code>output_tokens</code> / <code>total_tokens</code>, all required and defaulting to <code>0</code> — providers omit fields rather than send zeros.</td>
           </tr>
+          <tr>
+            <td><strong>Response schemas.</strong> OpenAI names them and has a <code>strict</code> flag; Gemini's are unnamed, have no <code>strict</code>, and split across <code>responseMimeType</code> + <code>responseSchema</code>. <em>Asymmetry 9 — found after the fixtures README, covered by the Gemini dialect tests.</em></td>
+            <td><code>HelixResponseFormat</code> keeps the OpenAI shape. Encoding to Gemini drops the name and <code>strict</code> with warnings; decoding from it supplies the placeholder name <code>response</code>. See <a href="sdk.html#structured">structured output</a>.</td>
+          </tr>
         </tbody>
       </table>
       <div class="callout">
