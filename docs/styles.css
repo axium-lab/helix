@@ -146,6 +146,79 @@
   ul.plain { margin: 0 0 16px; padding-left: 20px; }
   ul.plain li { margin: 0 0 8px; }
 
+  /* Field map — the four kinds of mapping, reusing colours the system already has:
+     `same` is deliberately the muted grey, so the rows that need attention are the
+     only coloured things on the page. */
+  :root {
+    --map-same: #9aa4b8;
+    --map-reshape: #7c9cff;
+    --map-derive: #f0b429;
+    --map-lossy: #ff8a8a;
+  }
+  .map-panel { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; margin: 0 0 16px; }
+  .map-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 0 0 14px; }
+  .seg { display: inline-flex; background: var(--code-bg); border: 1px solid var(--border); border-radius: 999px; padding: 3px; gap: 3px; }
+  .seg button {
+    font: 600 13px/1 var(--sans); color: var(--muted); background: none; border: 0;
+    padding: 7px 14px; border-radius: 999px; cursor: pointer;
+  }
+  .seg button:hover { color: var(--text); }
+  .seg button[aria-selected="true"] { background: var(--accent-strong); color: #fff; }
+  .key { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+  .key button {
+    font: 600 12px/1 var(--mono); color: var(--muted); background: var(--code-bg);
+    border: 1px solid var(--border); border-radius: 999px; padding: 6px 11px 6px 8px;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .key button:hover { color: var(--text); }
+  .key button[aria-pressed="false"] { opacity: 0.4; }
+  .key .dot { width: 9px; height: 9px; border-radius: 50%; background: currentColor; flex: none; }
+  .k-same { color: var(--map-same); }
+  .k-reshape { color: var(--map-reshape); }
+  .k-derive { color: var(--map-derive); }
+  .k-lossy { color: var(--map-lossy); }
+
+  .map-scroll { overflow-x: auto; }
+  .map-scroll svg { display: block; min-width: 660px; width: 100%; height: auto; }
+  .map-row { cursor: pointer; }
+  .map-row .hit { fill: transparent; }
+  .map-row:hover .hit, .map-row:focus-visible .hit { fill: rgba(124,156,255,0.07); }
+  .map-row:focus-visible { outline: none; }
+  .map-row:focus-visible .hit { stroke: var(--accent); stroke-width: 1; }
+  /* 10.5px keeps the longest label (≈29 chars) inside its 186px column. */
+  .map-row text { font-family: var(--mono); font-size: 10.5px; fill: var(--text); }
+  .map-row .miss { fill: var(--muted); opacity: 0.45; }
+  .map-row.dim { opacity: 0.18; }
+  .map-head text { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.08em; fill: var(--muted); text-transform: uppercase; }
+  .map-head line { stroke: var(--border); }
+  .map-col text { font-family: var(--mono); font-size: 11px; letter-spacing: 0.06em; fill: var(--muted); text-transform: uppercase; }
+
+  .map-detail { border-top: 1px solid var(--border); margin-top: 14px; padding-top: 14px; font-size: 14px; min-height: 76px; }
+  .map-detail .lead { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-family: var(--mono); font-size: 13px; margin: 0 0 8px; }
+  .map-detail .tag { font: 600 11px/1 var(--mono); text-transform: uppercase; letter-spacing: 0.06em; padding: 4px 8px; border-radius: 5px; background: var(--code-bg); border: 1px solid var(--border); }
+  .map-detail p { margin: 0; color: var(--muted); }
+  .map-detail .src { display: block; margin-top: 8px; font-family: var(--mono); font-size: 12px; opacity: 0.7; }
+
+  /* Three-way example: the same payload in all three formats. */
+  .tri { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 0 0 16px; }
+  .tri > div { min-width: 0; }
+  .tri h4 { margin: 0 0 8px; font: 600 12px/1 var(--mono); text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+  .tri pre { font-size: 12px; line-height: 1.65; margin: 0; height: 100%; }
+  .g { border-radius: 3px; padding: 0 2px; margin: 0 -2px; cursor: help; transition: background 0.12s; }
+  .g.lit { background: rgba(124,156,255,0.22); box-shadow: 0 0 0 1px rgba(124,156,255,0.45); }
+  .g.gone { color: var(--map-lossy); }
+  .g.gone.lit { background: rgba(255,138,138,0.18); box-shadow: 0 0 0 1px rgba(255,138,138,0.5); }
+
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .g { transition: none; }
+  }
+
+  @media (max-width: 900px) {
+    .tri { grid-template-columns: 1fr; }
+    .key { margin-left: 0; }
+  }
+
   @media (max-width: 760px) {
     .layout { grid-template-columns: 1fr; gap: 0; }
     .toc { display: none; }

@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Field mapping — Helix</title>
+<meta name="description" content="Every field, three formats: how an OpenAI or Gemini payload becomes the Helix IR and comes back out. Which fields survive untouched, which are restructured, which are derived, and which are dropped with a warning." />
+<meta name="theme-color" content="#0b0e14" />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%235b7cfa'/><text x='16' y='23' font-family='monospace' font-size='15' font-weight='700' fill='%23ffffff' text-anchor='middle'>Hx</text></svg>" />
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<div class="wrap">
+  <nav>
+    <div class="brand"><a href="index.html">axium<span>/</span>helix</a></div>
+    <div class="nav-links">
+      <a href="index.html">Get started</a>
+      <a href="sdk.html">SDK</a>
+      <a href="transports.html">Transports</a>
+      <a href="dialects.html">Dialects</a>
+      <a class="active" href="mapping.html">Mapping</a>
+      <a href="reference.html">Reference</a>
+      <a class="gh" href="https://github.com/axium-lab/helix">GitHub ↗</a>
+    </div>
+  </nav>
+</div>
+
+<header>
+  <div class="wrap">
+    <span class="eyebrow">Guide</span>
+    <h1>Field mapping</h1>
+    <p class="sub">
+      Every field, three formats. <a href="dialects.html">Dialects</a> explains the four functions;
+      this page shows what they actually do to your payload — which fields cross untouched, which change
+      shape, which Helix has to <strong>work out</strong> because the wire never says them, and which
+      are dropped with a warning.
+    </p>
+  </div>
+</header>
+
+<div class="wrap">
+<div class="layout">
+  <aside class="toc">
+    <p class="toc-title">On this page</p>
+    <p class="toc-group">Orientation</p>
+    <ul>
+      <li><a href="#shape">The shape of a trip</a></li>
+      <li><a href="#kinds">Four kinds of mapping</a></li>
+    </ul>
+    <p class="toc-group">The map</p>
+    <ul>
+      <li><a href="#map">Every field</a></li>
+    </ul>
+    <p class="toc-group">In practice</p>
+    <ul>
+      <li><a href="#example">A tool call, three ways</a></li>
+      <li><a href="#dropped">What gets dropped</a></li>
+    </ul>
+  </aside>
+
+  <main>
+    <section id="shape">
+      <h2>The shape of a trip</h2>
+      <p class="section-sub">Nothing goes from OpenAI to Gemini directly. Every field crosses the centre, and the centre is the only thing either side agrees on.</p>
+      <figure style="margin:0 0 16px;">
+        <svg viewBox="0 0 700 232" role="img" aria-label="A request travels from an OpenAI client through decodeRequest into HelixRequest, then through encodeRequest to the Gemini API; the response travels back along the mirrored path through decodeResponse and encodeResponse." style="display:block;width:100%;height:auto;">
+          <defs>
+            <marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M0,0 L8,4 L0,8 z" fill="currentColor" />
+            </marker>
+          </defs>
+          <g fill="none" stroke="#232a3a">
+            <rect x="0" y="34" width="110" height="46" rx="8" fill="#151a26" />
+            <rect x="147" y="34" width="110" height="46" rx="8" fill="#151a26" />
+            <rect x="294" y="26" width="110" height="62" rx="8" fill="#11151f" stroke="#5b7cfa" />
+            <rect x="441" y="34" width="110" height="46" rx="8" fill="#151a26" />
+            <rect x="588" y="34" width="110" height="46" rx="8" fill="#151a26" />
+            <rect x="0" y="144" width="110" height="46" rx="8" fill="#151a26" />
+            <rect x="147" y="144" width="110" height="46" rx="8" fill="#151a26" />
+            <rect x="294" y="136" width="110" height="62" rx="8" fill="#11151f" stroke="#5b7cfa" />
+            <rect x="441" y="144" width="110" height="46" rx="8" fill="#151a26" />
+            <rect x="588" y="144" width="110" height="46" rx="8" fill="#151a26" />
+          </g>
+
+          <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" text-anchor="middle">
+            <g font-size="10.5" fill="#e6e9f0">
+              <text x="55" y="55">Client</text>
+              <text x="202" y="55">decodeRequest</text>
+              <text x="349" y="52" fill="#7c9cff" font-weight="700">HelixRequest</text>
+              <text x="496" y="55">encodeRequest</text>
+              <text x="643" y="55">Gemini API</text>
+              <text x="55" y="165">Client</text>
+              <text x="202" y="165">encodeResponse</text>
+              <text x="349" y="162" fill="#7c9cff" font-weight="700">HelixResponse</text>
+              <text x="496" y="165">decodeResponse</text>
+              <text x="643" y="165">Gemini API</text>
+            </g>
+            <g font-size="8.5" fill="#9aa4b8">
+              <text x="55" y="69">speaks OpenAI</text>
+              <text x="202" y="69">dialects/openai</text>
+              <text x="349" y="66">the IR</text>
+              <text x="349" y="78">core/request.ts</text>
+              <text x="496" y="69">dialects/gemini</text>
+              <text x="643" y="69">speaks Gemini</text>
+              <text x="55" y="179">speaks OpenAI</text>
+              <text x="202" y="179">dialects/openai</text>
+              <text x="349" y="176">the IR</text>
+              <text x="349" y="188">core/response.ts</text>
+              <text x="496" y="179">dialects/gemini</text>
+              <text x="643" y="179">speaks Gemini</text>
+            </g>
+          </g>
+
+          <g stroke="#9aa4b8" stroke-width="1.2" color="#9aa4b8" marker-end="url(#ar)">
+            <line x1="112" y1="57" x2="143" y2="57" />
+            <line x1="259" y1="57" x2="290" y2="57" />
+            <line x1="406" y1="57" x2="437" y2="57" />
+            <line x1="553" y1="57" x2="584" y2="57" />
+            <line x1="586" y1="167" x2="555" y2="167" />
+            <line x1="439" y1="167" x2="408" y2="167" />
+            <line x1="292" y1="167" x2="261" y2="167" />
+            <line x1="145" y1="167" x2="114" y2="167" />
+          </g>
+
+          <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.5" fill="#9aa4b8" text-anchor="middle">
+            <text x="127" y="48">wire</text>
+            <text x="274" y="48">IR</text>
+            <text x="421" y="48">IR</text>
+            <text x="568" y="48">wire</text>
+            <text x="127" y="158">wire</text>
+            <text x="274" y="158">IR</text>
+            <text x="421" y="158">IR</text>
+            <text x="568" y="158">wire</text>
+          </g>
+
+          <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" fill="#9aa4b8" text-anchor="middle">
+            <text x="349" y="14">request →</text>
+            <text x="349" y="224">← response</text>
+          </g>
+        </svg>
+        <figcaption style="color:#9aa4b8;font-size:13.5px;margin-top:2px;">
+          A proxy runs both rows. The SDK runs only the right-hand half — you build the
+          <code>HelixRequest</code> yourself, so nothing is ever decoded from a client.
+        </figcaption>
+      </figure>
+      <div class="callout">
+        This is why <strong>a field the IR cannot express is lost even when both providers support it</strong>.
+        The pivot is a bottleneck by design, and the only defence is making it a superset of every wire format
+        rather than a comfortable subset.
+      </div>
+    </section>
+
+    <section id="kinds">
+      <h2>Four kinds of mapping</h2>
+      <p class="section-sub">Reading the map is mostly a matter of knowing which of these four a row is. Only two of them can hurt you.</p>
+      <table>
+        <thead><tr><th>Kind</th><th>What it means</th><th>Example</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><span class="badge" style="color:var(--map-same)">● Same</span></td>
+            <td>The value crosses untouched. Only the name or the nesting changes.</td>
+            <td><code>top_p</code> → <code>top_p</code> → <code>generationConfig.topP</code></td>
+          </tr>
+          <tr>
+            <td><span class="badge" style="color:var(--map-reshape)">● Reshaped</span></td>
+            <td>The value survives but moves — a different container, a different layer, a different type.</td>
+            <td>A leading <code>system</code> message becomes <code>instructions</code>, then <code>systemInstruction</code></td>
+          </tr>
+          <tr>
+            <td><span class="badge" style="color:var(--map-derive)">● Derived</span></td>
+            <td><strong>The wire never says it.</strong> Helix works it out by inspecting the payload, because trusting the provider's own field would give two different answers for the same event.</td>
+            <td><code>finishReason: "STOP"</code> + a <code>functionCall</code> part → <code>finish_reason: "tool_use"</code></td>
+          </tr>
+          <tr>
+            <td><span class="badge" style="color:var(--map-lossy)">● Dropped</span></td>
+            <td>The target has nowhere to put it. It is dropped and a <a href="sdk.html#warnings"><code>HelixWarning</code></a> is emitted — never silently.</td>
+            <td><code>user</code> → <code>user</code> → <span class="dash">nothing</span>; Gemini has no end-user field</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="map">
+      <h2>Every field</h2>
+      <p class="section-sub">Hover or focus a row to see what happens to it. Click a colour to filter. The middle column is the IR — everything passes through it.</p>
+
+      <div class="map-panel">
+        <div class="map-controls">
+          <div class="seg" role="tablist" aria-label="Direction">
+            <button type="button" role="tab" id="tab-req" aria-selected="true" aria-controls="map-figure">Request</button>
+            <button type="button" role="tab" id="tab-res" aria-selected="false" aria-controls="map-figure">Response</button>
+          </div>
+          <div class="key" role="group" aria-label="Filter by kind of mapping">
+            <button type="button" class="k-same" data-kind="same" aria-pressed="true"><span class="dot"></span>same</button>
+            <button type="button" class="k-reshape" data-kind="reshape" aria-pressed="true"><span class="dot"></span>reshaped</button>
+            <button type="button" class="k-derive" data-kind="derive" aria-pressed="true"><span class="dot"></span>derived</button>
+            <button type="button" class="k-lossy" data-kind="lossy" aria-pressed="true"><span class="dot"></span>dropped</button>
+          </div>
+        </div>
+
+        <div class="map-scroll">
+          <svg id="map-figure" role="group" aria-label="Field map: OpenAI wire format on the left, the Helix IR in the middle, the Gemini wire format on the right"></svg>
+        </div>
+
+        <div class="map-detail" id="detail" aria-live="polite">
+          <p>Pick a row to see what happens to that field.</p>
+        </div>
+      </div>
+
+      <details>
+        <summary style="cursor:pointer;color:var(--muted);font-size:14px;margin-bottom:12px;">Read the map as a table</summary>
+        <div class="table-scroll" id="map-table"></div>
+      </details>
+    </section>
+
+    <section id="example">
+      <h2>A tool call, three ways</h2>
+      <p class="section-sub">The same second turn of a conversation — the model asked for the weather, the tool answered — in all three formats. Hover anything highlighted to follow it across.</p>
+      <div class="tri" id="tri">
+        <div>
+          <h4>OpenAI · request body</h4>
+<pre><code>{
+  <span class="tok-key">"model"</span>: <span class="g" data-g="model"><span class="tok-str">"gpt-5"</span></span>,
+  <span class="tok-key">"messages"</span>: [
+    { <span class="tok-key">"role"</span>: <span class="g" data-g="sys"><span class="tok-str">"system"</span></span>,
+      <span class="tok-key">"content"</span>: <span class="g" data-g="sys"><span class="tok-str">"Be terse."</span></span> },
+    { <span class="tok-key">"role"</span>: <span class="tok-str">"user"</span>,
+      <span class="tok-key">"content"</span>: <span class="tok-str">"Weather in Paris?"</span> },
+    { <span class="tok-key">"role"</span>: <span class="g" data-g="role"><span class="tok-str">"assistant"</span></span>,
+      <span class="tok-key">"content"</span>: <span class="tok-key">null</span>,
+      <span class="tok-key">"tool_calls"</span>: [{
+        <span class="tok-key">"id"</span>: <span class="g" data-g="id"><span class="tok-str">"call_a1"</span></span>,
+        <span class="tok-key">"type"</span>: <span class="tok-str">"function"</span>,
+        <span class="tok-key">"function"</span>: {
+          <span class="tok-key">"name"</span>: <span class="tok-str">"get_weather"</span>,
+          <span class="tok-key">"arguments"</span>:
+            <span class="g" data-g="args"><span class="tok-str">"{\"city\":\"Paris\"}"</span></span>
+      }}]},
+    <span class="g" data-g="result">{ <span class="tok-key">"role"</span>: <span class="tok-str">"tool"</span>,
+      <span class="tok-key">"tool_call_id"</span>: <span class="tok-str">"call_a1"</span>,
+      <span class="tok-key">"content"</span>: <span class="tok-str">"{\"c\":18}"</span> }</span>
+  ]
+}</code></pre>
+        </div>
+        <div>
+          <h4>Helix · the IR</h4>
+<pre><code>{
+  <span class="tok-key">"model"</span>: <span class="g" data-g="model"><span class="tok-str">"gpt-5"</span></span>,
+  <span class="tok-key">"instructions"</span>: <span class="g" data-g="sys"><span class="tok-str">"Be terse."</span></span>,
+  <span class="tok-key">"input"</span>: [
+    { <span class="tok-key">"role"</span>: <span class="tok-str">"user"</span>, <span class="tok-key">"content"</span>: [
+      { <span class="tok-key">"type"</span>: <span class="tok-str">"input_text"</span>,
+        <span class="tok-key">"text"</span>: <span class="tok-str">"Weather in Paris?"</span> }]},
+    { <span class="tok-key">"role"</span>: <span class="g" data-g="role"><span class="tok-str">"assistant"</span></span>, <span class="tok-key">"content"</span>: [
+      { <span class="tok-key">"type"</span>: <span class="tok-str">"tool_call"</span>,
+        <span class="tok-key">"id"</span>: <span class="g" data-g="id"><span class="tok-str">"call_a1"</span></span>,
+        <span class="tok-key">"name"</span>: <span class="tok-str">"get_weather"</span>,
+        <span class="tok-key">"arguments"</span>:
+          <span class="g" data-g="args">{ <span class="tok-key">"city"</span>: <span class="tok-str">"Paris"</span> }</span>,
+        <span class="tok-key">"raw_arguments"</span>:
+          <span class="g" data-g="args"><span class="tok-str">"{\"city\":\"Paris\"}"</span></span> }]},
+    <span class="g" data-g="result">{ <span class="tok-key">"role"</span>: <span class="tok-str">"user"</span>, <span class="tok-key">"content"</span>: [
+      { <span class="tok-key">"type"</span>: <span class="tok-str">"tool_result"</span>,
+        <span class="tok-key">"tool_call_id"</span>: <span class="tok-str">"call_a1"</span>,
+        <span class="tok-key">"name"</span>: <span class="tok-str">"get_weather"</span>,
+        <span class="tok-key">"content"</span>: { <span class="tok-key">"c"</span>: <span class="tok-num">18</span> } }]}</span>
+  ]
+}</code></pre>
+        </div>
+        <div>
+          <h4>Gemini · request body</h4>
+<pre><code><span class="tok-com">// model moved to the URI:</span>
+<span class="tok-com">// </span><span class="g" data-g="model"><span class="tok-com">…/models/gpt-5:generateContent</span></span>
+{
+  <span class="tok-key">"systemInstruction"</span>: <span class="g" data-g="sys">{
+    <span class="tok-key">"parts"</span>: [{ <span class="tok-key">"text"</span>: <span class="tok-str">"Be terse."</span> }]
+  }</span>,
+  <span class="tok-key">"contents"</span>: [
+    { <span class="tok-key">"role"</span>: <span class="tok-str">"user"</span>, <span class="tok-key">"parts"</span>: [
+      { <span class="tok-key">"text"</span>: <span class="tok-str">"Weather in Paris?"</span> }]},
+    { <span class="tok-key">"role"</span>: <span class="g" data-g="role"><span class="tok-str">"model"</span></span>, <span class="tok-key">"parts"</span>: [
+      { <span class="tok-key">"functionCall"</span>: {
+        <span class="g gone" data-g="id"><span class="tok-com">// no id — dropped</span></span>
+        <span class="tok-key">"name"</span>: <span class="tok-str">"get_weather"</span>,
+        <span class="tok-key">"args"</span>:
+          <span class="g" data-g="args">{ <span class="tok-key">"city"</span>: <span class="tok-str">"Paris"</span> }</span>
+      }}]},
+    <span class="g" data-g="result">{ <span class="tok-key">"role"</span>: <span class="tok-str">"user"</span>, <span class="tok-key">"parts"</span>: [
+      { <span class="tok-key">"functionResponse"</span>: {
+        <span class="tok-key">"name"</span>: <span class="tok-str">"get_weather"</span>,
+        <span class="tok-key">"response"</span>: { <span class="tok-key">"c"</span>: <span class="tok-num">18</span> } }}]}</span>
+  ]
+}</code></pre>
+        </div>
+      </div>
+      <div class="callout">
+        <strong>Five structural changes in one payload.</strong> The model left the body for the URI, the system
+        message became a field, <code>assistant</code> became <code>model</code>, the arguments string became an
+        object, and the <code>tool</code> role became a part inside a <code>user</code> turn. The only thing that
+        did <em>not</em> survive is <code>call_a1</code> — Gemini correlates the result by function name, which is
+        why <code>InputToolResult</code> carries both an id and a name.
+      </div>
+      <div class="callout warn">
+        <strong>Going the other way, that id is invented.</strong> Decoding Gemini synthesises
+        <code>call_gemini_&lt;contentIndex&gt;_&lt;partIndex&gt;</code> from the position in the request — dialects are
+        pure, so no counters, no randomness, no clock. It is stable within one request, which is all correlation
+        needs, and <strong>must not be persisted</strong>.
+      </div>
+    </section>
+
+    <section id="dropped">
+      <h2>What gets dropped</h2>
+      <p class="section-sub">The complete list of parameters that cannot survive an OpenAI → Gemini trip, and what you get told about it. Each one emits a <code>HelixWarning</code> from <code>encodeRequest</code>.</p>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>IR field</th><th>Warning</th><th>Why</th></tr></thead>
+          <tbody>
+            <tr><td><code>user</code></td><td><code>unsupported_param</code></td><td>Gemini has no end-user identifier field.</td></tr>
+            <tr><td><code>parallel_tool_calls</code></td><td><code>unsupported_param</code></td><td>Gemini does not expose parallel tool call control.</td></tr>
+            <tr><td><code>tools[].strict</code></td><td><code>unsupported_param</code></td><td>Gemini function declarations have no strict flag.</td></tr>
+            <tr><td><code>text.format.strict</code></td><td><code>unsupported_param</code></td><td>Same, for response schemas.</td></tr>
+            <tr><td><code>text.format.name</code></td><td><code>lossy_conversion</code></td><td>Gemini response schemas are unnamed. Decoding back supplies the placeholder <code>response</code>.</td></tr>
+            <tr><td><code>reasoning.effort</code></td><td><code>lossy_conversion</code></td><td>Gemini expresses reasoning as a token budget, not an effort level. <code>reasoning.max_tokens</code> does survive, as <code>thinkingBudget</code>.</td></tr>
+            <tr><td><code>tool_result</code> with no <code>name</code></td><td><code>unsupported_content</code></td><td>Gemini correlates by function name and has nowhere to put an id, so the part is unencodable and is skipped.</td></tr>
+            <tr><td><code>input_file</code> with <code>file_data</code> and no <code>mime_type</code></td><td><code>unsupported_content</code></td><td>Gemini requires a mime type for inline data; OpenAI infers it.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>And in the other direction, on <code>chat/completions</code>:</p>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>IR field</th><th>Warning</th><th>Why</th></tr></thead>
+          <tbody>
+            <tr><td><code>top_k</code></td><td><code>unsupported_param</code></td><td>OpenAI chat completions has no <code>top_k</code>.</td></tr>
+            <tr><td><code>reasoning</code></td><td><code>unsupported_param</code></td><td>Not expressible on this surface — use <code>/v1/responses</code>.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout">
+        <strong>Anything Helix does not recognise is not dropped at all.</strong> Unmapped top-level fields land in
+        <code>passthrough</code> verbatim — <code>logprobs</code>, <code>service_tier</code>,
+        <code>safetySettings</code>, <code>cachedContent</code>, and whatever a provider ships next week. On the way
+        out they are re-applied, but never over a field the dialect mapped deliberately.
+      </div>
+    </section>
+  </main>
+</div>
+</div>
+
+<footer>
+  <div class="wrap">
+    <div>Built by <a class="footer-brand" href="https://axium-lab.com">Axium</a> — the Zero Trust AI gateway.</div>
+    <div class="footer-links">
+      <a href="index.html">Get started</a>
+      <a href="sdk.html">SDK</a>
+      <a href="transports.html">Transports</a>
+      <a href="dialects.html">Dialects</a>
+      <a href="mapping.html">Mapping</a>
+      <a href="reference.html">Reference</a>
+      <a href="https://github.com/axium-lab/helix">GitHub</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+/* The map is data, not markup: one model drives the diagram, the table and the
+   detail panel, so a field can never be described three inconsistent ways. */
+const REQUEST = [
+  { sec: 'Identity' },
+  { oa: 'model', ir: 'model', gm: 'URI …/models/{model}:…', k: 'reshape',
+    n: 'The model travels in a different layer: OpenAI puts it in the body, Gemini in the URI path. This is why encodeRequest returns a whole WireRequest — verb, path, query and body — rather than just a body.', s: 'dialects/gemini/routes.ts' },
+
+  { sec: 'Conversation', pre: { oa: 'messages[]', gm: 'contents[]' } },
+  { oa: 'role: "system" (leading)', ir: 'instructions', gm: 'systemInstruction', k: 'reshape',
+    n: 'Gemini needs the system prompt beside contents, so the IR gives it a channel of its own. Only a contiguous run of system/developer messages at the START is lifted — messages appearing mid-conversation stay in place, because collapsing them would move them.', s: 'dialects/openai/request.chat.ts' },
+  { oa: 'role: "system" (mid)', ir: 'system message', gm: 'role: "user"', k: 'reshape',
+    n: 'Gemini has no system role inside contents, so a mid-conversation system message becomes a user turn rather than being dropped. The position survives; the role does not.', s: 'dialects/gemini/request.ts' },
+  { oa: 'role: "assistant"', ir: 'assistant', gm: 'role: "model"', k: 'same',
+    n: 'Asymmetry 5. Purely a rename, normalised away by the IR — which has no "model" role and no "tool" role either.', s: 'core/request.ts' },
+  { oa: 'content: string', ir: 'input_text', gm: 'parts[].text', k: 'same',
+    n: 'The common case. A string on OpenAI becomes a single input_text part; Gemini has always been a parts array.', s: 'dialects/openai/request.chat.ts' },
+  { oa: 'content[].file', ir: 'input_file', gm: 'fileData / inlineData', k: 'reshape',
+    n: 'file_id becomes fileData.fileUri and is the portable path. file_data is inline bytes and becomes inlineData — which Gemini rejects without a mimeType, so the part is dropped with a warning rather than sent broken.', s: 'dialects/gemini/request.ts' },
+  { oa: 'content[].image_url', ir: 'input_file.file_data', gm: 'inlineData', k: 'reshape',
+    n: 'OpenAI’s image_url.url is folded into the same input_file part as any other inline data — the IR does not model images separately.', s: 'dialects/openai/request.chat.ts' },
+
+  { sec: 'Tools' },
+  { oa: 'tools[].function', ir: 'tools[]', gm: 'functionDeclarations[]', k: 'reshape',
+    n: 'Three shapes, one list. The IR hoists what OpenAI nests under `function`, and keeps a flat array — Gemini groups every declaration inside one Tool entry, which the dialect handles rather than the IR.', s: 'dialects/gemini/request.ts' },
+  { oa: 'function.strict', ir: 'strict', gm: null, k: 'lossy',
+    n: 'Gemini has no strict flag for function declarations. Dropped with an unsupported_param warning naming the tool.', s: 'dialects/gemini/request.ts' },
+  { oa: 'tool_choice', ir: 'tool_choice', gm: 'functionCallingConfig', k: 'reshape',
+    n: 'Nested under toolConfig on the wire. auto/none/required map to AUTO/NONE/ANY. Forcing one function becomes mode ANY plus allowedFunctionNames — and decoding back, a single allowed name is read as the same intent as OpenAI’s forced function.', s: 'dialects/gemini/request.ts' },
+  { oa: 'parallel_tool_calls', ir: 'parallel_tool_calls', gm: null, k: 'lossy',
+    n: 'Gemini does not expose parallel tool call control. Dropped with a warning.', s: 'dialects/gemini/request.ts' },
+
+  { sec: 'Tool exchange' },
+  { oa: 'tool_calls[].id', ir: 'tool_call.id', gm: null, k: 'lossy',
+    n: 'Asymmetry 1. Gemini ignores ids entirely and correlates by function name — measured: it answers 200 with a foreign id, with ours, and with none. Sending one would buy nothing and would hide the fact that the id does not survive the trip.', s: 'dialects/gemini/request.ts' },
+  { oa: 'function.arguments', ir: 'arguments + raw_arguments', gm: 'functionCall.args', k: 'reshape',
+    n: 'Asymmetry 2. A JSON string on OpenAI, a JSON object on Gemini. The IR keeps BOTH: `arguments` is the parsed value every dialect can use, `raw_arguments` the original string — because parse-then-reserialise loses key order and numeric formatting, so an OpenAI → OpenAI round trip would not be byte-exact.', s: 'core/request.ts' },
+  { oa: 'role: "tool" message', ir: 'tool_result part', gm: 'parts[].functionResponse', k: 'reshape',
+    n: 'The IR has no tool role: a result is a content part inside a user message, which is what 2 of 3 dialects already do. Encoding to OpenAI splits them back out into standalone role: "tool" messages.', s: 'core/request.ts' },
+  { oa: 'tool_call_id', ir: 'tool_call_id + name', gm: 'functionResponse.name', k: 'derive',
+    n: 'A tool message carries only an id, so the function name is recovered by looking back at the call that requested it. Without that, a translation to Gemini would have nothing to correlate on — and a tool_result with no name is unencodable there.', s: 'dialects/openai/request.chat.ts' },
+  { oa: null, ir: 'tool_call.signature', gm: 'thoughtSignature', k: 'derive',
+    n: 'The field that makes a multi-turn tool exchange work at all. Gemini requires the signature echoed back when a call is replayed: without it, 400 "Function call is missing a thought_signature". It is a SIBLING key of functionCall, not a field inside it — which is exactly why it is easy to miss. Never synthesise one.', s: 'core/request.ts' },
+
+  { sec: 'Sampling', pre: { gm: 'generationConfig.' } },
+  { oa: 'temperature', ir: 'temperature', gm: 'temperature', k: 'same', n: 'Straight across, only the nesting changes.', s: 'dialects/gemini/request.ts' },
+  { oa: 'top_p', ir: 'top_p', gm: 'topP', k: 'same', n: 'Straight across. snake_case on one side, camelCase on the other.', s: 'dialects/gemini/request.ts' },
+  { oa: null, ir: 'top_k', gm: 'topK', k: 'lossy',
+    n: 'Gemini and Anthropic have it, OpenAI does not. Encoding to chat/completions drops it with an unsupported_param warning.', s: 'dialects/openai/request.chat.ts' },
+  { oa: 'max_tokens', ir: 'max_output_tokens', gm: 'maxOutputTokens', k: 'same',
+    n: 'Both OpenAI names are accepted on the way in and the newer one wins. On the way out Helix writes max_tokens, because this dialect also talks to Groq, Ollama and OpenRouter, many of which only implement the older name.', s: 'dialects/openai/request.chat.ts' },
+  { oa: 'stop', ir: 'stop: string[]', gm: 'stopSequences', k: 'reshape',
+    n: 'OpenAI accepts a bare string or an array on the wire; the IR is always an array, so consumers never have to test the type.', s: 'dialects/openai/request.chat.ts' },
+  { oa: 'seed', ir: 'seed', gm: 'seed', k: 'same', n: 'Straight across. The only difference is where it lives: top level on OpenAI, inside generationConfig on Gemini.', s: 'dialects/gemini/request.ts' },
+  { oa: 'n', ir: 'n', gm: 'candidateCount', k: 'same', n: 'How many completions to generate. Anthropic has no equivalent.', s: 'core/request.ts' },
+  { oa: 'presence_penalty', ir: 'presence_penalty', gm: 'presencePenalty', k: 'same', n: 'Straight across, snake_case to camelCase. A plain pass-through number — the IR does no clamping or rescaling, so a value one provider rejects is not silently corrected for the other.', s: 'dialects/gemini/request.ts' },
+  { oa: 'frequency_penalty', ir: 'frequency_penalty', gm: 'frequencyPenalty', k: 'same', n: 'Straight across, snake_case to camelCase. Same pass-through rule as presence_penalty.', s: 'dialects/gemini/request.ts' },
+  { oa: 'user', ir: 'user', gm: null, k: 'lossy',
+    n: 'End-user identifier. Gemini has no field for it, so it is dropped with a warning. Anthropic would take it as metadata.user_id.', s: 'dialects/gemini/request.ts' },
+
+  { sec: 'Output shape' },
+  { oa: 'response_format', ir: 'text.format', gm: 'responseSchema + MimeType', k: 'reshape',
+    n: 'One field becomes two. json_schema sets responseMimeType to application/json and puts the schema in responseSchema; json_object sets the mime type alone; text sets text/plain. The schema is also sanitised, because the two accept different JSON Schema dialects.', s: 'dialects/gemini/request.ts' },
+  { oa: 'json_schema.name', ir: 'text.format.name', gm: null, k: 'lossy',
+    n: 'Asymmetry 9, found after the fixtures README. OpenAI requires a schema name, Gemini has nowhere to put one — dropped with a lossy_conversion warning. Decoding Gemini supplies the placeholder name "response" so the IR stays valid.', s: 'dialects/gemini/request.ts' },
+  { oa: null, ir: 'reasoning.effort', gm: null, k: 'lossy',
+    n: 'Gemini expresses reasoning as a token budget, not an effort level, so effort is dropped with a warning. Note the IR has a `minimal` level specifically for Gemini’s thinking_level, whose lowest setting is "little to no thinking" rather than off.', s: 'dialects/gemini/request.ts' },
+  { oa: null, ir: 'reasoning.max_tokens', gm: 'thinkingBudget', k: 'same',
+    n: 'Nested under thinkingConfig on the wire. The half of the reasoning controls that does survive to Gemini. On chat/completions the whole reasoning object is dropped — use /v1/responses instead.', s: 'dialects/gemini/request.ts' },
+
+  { sec: 'Everything else' },
+  { oa: 'unrecognised fields', ir: 'passthrough', gm: 'unrecognised fields', k: 'same',
+    n: 'The field that stops silent loss. logprobs, stream_options, service_tier, safetySettings, cachedContent and anything shipped after this code was written land here verbatim, and are re-applied on the way out — but never over a field the dialect mapped deliberately.', s: 'core/request.ts' },
+];
+
+const RESPONSE = [
+  { sec: 'Envelope' },
+  { oa: 'id', ir: 'id', gm: 'responseId', k: 'same', n: 'Note the name: responseId, not id — and it is absent on older Gemini models, in which case the IR carries an empty string.', s: 'dialects/gemini/response.ts' },
+  { oa: 'created', ir: 'created_at', gm: null, k: 'lossy',
+    n: 'Gemini sends no timestamp at all. created_at and completed_at are number | null precisely so nothing has to be invented to fill the gap.', s: 'core/response.ts' },
+  { oa: 'model', ir: 'model', gm: 'modelVersion', k: 'same',
+    n: 'Gemini reports modelVersion when present; otherwise the IR falls back to the model that was requested, since the body has no other trace of it.', s: 'dialects/gemini/response.ts' },
+  { oa: 'choices[]', ir: 'output[]', gm: 'candidates[]', k: 'reshape',
+    n: 'output can legitimately be EMPTY: a Gemini safety block returns a candidate with no content key whatsoever, so there is nothing to build a message from — and that is a valid response, not an error.', s: 'core/response.ts' },
+  { oa: null, ir: 'output[].id', gm: null, k: 'derive',
+    n: 'Neither surface gives a message an id of its own, so one is derived as `${responseId}-${index}`. Deterministic, because dialects must stay pure.', s: 'dialects/openai/response.chat.ts' },
+
+  { sec: 'Content' },
+  { oa: 'message.content', ir: 'output_text part', gm: 'parts[].text', k: 'same',
+    n: 'Also concatenated into the top-level output_text convenience field — every output_text part joined, or an empty string when there is none.', s: 'core/response.ts' },
+  { oa: 'message.refusal', ir: 'refusal part', gm: null, k: 'lossy',
+    n: 'Asymmetry 4. OpenAI declines WITH WORDS; Gemini sends finishReason SAFETY, no content, and safetyRatings. So the refusal fact lives in finish_reason and this part is the optional extra — an IR that required refusal text could not represent Gemini’s.', s: 'core/response.ts' },
+  { oa: 'message.tool_calls[]', ir: 'tool_call part', gm: 'parts[].functionCall', k: 'reshape',
+    n: 'Field-for-field identical to the input-side tool_call, so replaying it as context next turn is a move, not a conversion. That is why tool calls are content parts here and not top-level items.', s: 'core/response.ts' },
+  { oa: null, ir: 'reasoning part', gm: 'parts[] with thought: true', k: 'reshape',
+    n: 'Gemini 2.5+ marks reasoning by flagging a text part rather than using a distinct field. text is optional because some providers bill for reasoning without revealing it.', s: 'dialects/gemini/response.ts' },
+
+  { sec: 'Finish reason', pre: { oa: 'finish_reason', gm: 'finishReason' } },
+  { oa: '"stop"', ir: 'end_turn', gm: '"STOP"', k: 'same', n: 'The ordinary case: the model finished on its own.', s: 'dialects/gemini/response.ts' },
+  { oa: '"length"', ir: 'max_tokens', gm: '"MAX_TOKENS"', k: 'same', n: 'Truncation. Also sets the message status to incomplete on both sides.', s: 'dialects/openai/response.chat.ts' },
+  { oa: '"tool_calls"', ir: 'tool_use', gm: '"STOP"', k: 'derive',
+    n: 'Asymmetry 3, and the one that proves a provider’s finish reason can never be trusted. OpenAI says tool_calls; Gemini says STOP and the ONLY evidence is a functionCall part. Both dialects derive this by inspecting the parts, so the identical event produces the identical IR.', s: 'core/response.ts' },
+  { oa: '"content_filter"', ir: 'content_filter', gm: '"SAFETY" +4 more', k: 'reshape',
+    n: 'Gemini spreads it across SAFETY, RECITATION, BLOCKLIST, PROHIBITED_CONTENT and SPII, all of which collapse to content_filter — the platform blocking, not the model declining, and it arrives with no text.', s: 'dialects/gemini/response.ts' },
+  { oa: '"stop" + refusal set', ir: 'refusal', gm: null, k: 'derive',
+    n: 'OpenAI has no distinct finish reason for a refusal: it reports a normal stop with the refusal field populated. The presence of the refusal is the more specific fact, so it wins over the field.', s: 'dialects/openai/response.chat.ts' },
+  { oa: null, ir: 'error', gm: '"MALFORMED_FUNCTION_CALL"', k: 'reshape', n: 'Gemini’s way of saying it produced a function call it could not itself parse.', s: 'dialects/gemini/response.ts' },
+
+  { sec: 'Usage', pre: { oa: 'usage.', gm: 'usageMetadata.' } },
+  { oa: 'prompt_tokens', ir: 'input_tokens', gm: 'promptTokenCount', k: 'same',
+    n: 'Asymmetry 8. All three counts are REQUIRED in the IR and default to 0, because providers omit fields rather than send zeros — Gemini’s refusal fixture has no candidatesTokenCount at all. Making them optional would push that ?? 0 onto every consumer.', s: 'core/response.ts' },
+  { oa: 'completion_tokens', ir: 'output_tokens', gm: 'candidatesTokenCount', k: 'same', n: 'Same normalisation. Absent entirely on a safety block, since nothing was generated.', s: 'core/response.ts' },
+  { oa: 'total_tokens', ir: 'total_tokens', gm: 'totalTokenCount', k: 'same', n: 'Same normalisation, and required with a 0 default like the other two, because Gemini omits the field rather than sending a zero.', s: 'core/response.ts' },
+  { oa: 'prompt_tokens_details', ir: 'input_tokens_details', gm: 'cachedContentTokenCount', k: 'reshape',
+    n: 'Nested under .cached_tokens in the IR. Gemini’s per-modality breakdown arrays have no home here by choice — they are one provider’s shape, and they remain available in metadata.raw.', s: 'core/response.ts' },
+  { oa: 'completion_tokens_details', ir: 'output_tokens_details', gm: 'thoughtsTokenCount', k: 'reshape',
+    n: 'Nested under .reasoning_tokens in the IR. This is how you see what thinking cost you on a provider that does not show the thinking.', s: 'core/response.ts' },
+
+  { sec: 'Provenance' },
+  { oa: 'the whole body', ir: 'metadata.raw', gm: 'the whole body', k: 'same',
+    n: 'The untouched provider payload, plus metadata.provider naming who sent it. Anything the IR chose not to model is still here.', s: 'core/response.ts' },
+];
+
+const KIND_LABEL = { same: 'Same', reshape: 'Reshaped', derive: 'Derived', lossy: 'Dropped' };
+const COL = { same: 'var(--map-same)', reshape: 'var(--map-reshape)', derive: 'var(--map-derive)', lossy: 'var(--map-lossy)' };
+
+const X = { oaEnd: 186, oaPort: 192, irLeft: 262, irMid: 350, irRight: 438, gmPort: 508, gmStart: 514 };
+const ROW_H = 22, SEC_H = 30, HEAD_H = 36;
+
+const svg = document.getElementById('map-figure');
+const detail = document.getElementById('detail');
+const tableBox = document.getElementById('map-table');
+let current = REQUEST;
+let off = new Set();
+
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+function render() {
+  let y = HEAD_H;
+  let body = '';
+  let idx = 0;
+
+  for (const item of current) {
+    if (item.sec) {
+      y += 8;
+      body += `<g class="map-head">
+        <text x="0" y="${y + 10}">${esc(item.sec)}</text>
+        <line x1="0" y1="${y + 16}" x2="700" y2="${y + 16}" />`;
+      if (item.pre) {
+        if (item.pre.oa) body += `<text x="${X.oaEnd}" y="${y + 10}" text-anchor="end">${esc(item.pre.oa)}</text>`;
+        if (item.pre.gm) body += `<text x="${X.gmStart}" y="${y + 10}">${esc(item.pre.gm)}</text>`;
+      }
+      body += '</g>';
+      y += SEC_H;
+      continue;
+    }
+
+    const c = COL[item.k];
+    const dim = off.has(item.k) ? ' dim' : '';
+    const mid = y + ROW_H / 2;
+    const label = `${item.oa || 'nothing'} maps to ${item.ir}, which maps to ${item.gm || 'nothing'}. ${KIND_LABEL[item.k]}.`;
+
+    body += `<g class="map-row${dim}" data-i="${idx}" tabindex="0" role="button" aria-label="${esc(label)}">
+      <rect class="hit" x="0" y="${y}" width="700" height="${ROW_H}" rx="4" />`;
+
+    // Left column and its cable.
+    if (item.oa) {
+      body += `<text x="${X.oaEnd}" y="${mid + 4}" text-anchor="end">${esc(item.oa)}</text>
+        <line x1="${X.oaPort}" y1="${mid}" x2="${X.irLeft}" y2="${mid}" stroke="${c}" stroke-width="1.4" />
+        <circle cx="${X.oaPort}" cy="${mid}" r="2.2" fill="${c}" />`;
+    } else {
+      body += `<text class="miss" x="${X.oaEnd}" y="${mid + 4}" text-anchor="end">—</text>
+        <line x1="${X.oaPort + 22}" y1="${mid}" x2="${X.irLeft}" y2="${mid}" stroke="${c}" stroke-width="1.4" stroke-dasharray="3 3" />
+        <path d="M${X.oaPort + 18} ${mid - 4} l8 8 M${X.oaPort + 26} ${mid - 4} l-8 8" stroke="var(--map-lossy)" stroke-width="1.4" fill="none" />`;
+    }
+
+    // The pivot itself.
+    body += `<text x="${X.irMid}" y="${mid + 4}" text-anchor="middle">${esc(item.ir)}</text>
+      <circle cx="${X.irLeft}" cy="${mid}" r="2.2" fill="${c}" />
+      <circle cx="${X.irRight}" cy="${mid}" r="2.2" fill="${c}" />`;
+
+    // Right column and its cable.
+    if (item.gm) {
+      body += `<line x1="${X.irRight}" y1="${mid}" x2="${X.gmPort}" y2="${mid}" stroke="${c}" stroke-width="1.4" />
+        <circle cx="${X.gmPort}" cy="${mid}" r="2.2" fill="${c}" />
+        <text x="${X.gmStart}" y="${mid + 4}">${esc(item.gm)}</text>`;
+    } else {
+      body += `<line x1="${X.irRight}" y1="${mid}" x2="${X.gmPort - 22}" y2="${mid}" stroke="${c}" stroke-width="1.4" stroke-dasharray="3 3" />
+        <path d="M${X.gmPort - 26} ${mid - 4} l8 8 M${X.gmPort - 18} ${mid - 4} l-8 8" stroke="var(--map-lossy)" stroke-width="1.4" fill="none" />
+        <text class="miss" x="${X.gmStart}" y="${mid + 4}">—</text>`;
+    }
+
+    body += '</g>';
+    y += ROW_H;
+    idx += 1;
+  }
+
+  const head = `<g class="map-col">
+    <text x="${X.oaEnd}" y="14" text-anchor="end">OpenAI wire</text>
+    <text x="${X.irMid}" y="14" text-anchor="middle" fill="#7c9cff">Helix IR</text>
+    <text x="${X.gmStart}" y="14">Gemini wire</text>
+    <line x1="0" y1="24" x2="700" y2="24" stroke="#232a3a" />
+  </g>`;
+
+  svg.setAttribute('viewBox', `0 0 700 ${y + 8}`);
+  svg.innerHTML = head + body;
+  renderTable();
+}
+
+function renderTable() {
+  let rows = '';
+  for (const item of current) {
+    if (item.sec) {
+      rows += `<tr><td colspan="4" style="color:var(--muted);font-family:var(--mono);font-size:12px;text-transform:uppercase;letter-spacing:0.06em;">${esc(item.sec)}</td></tr>`;
+      continue;
+    }
+    rows += `<tr>
+      <td><code>${item.oa ? esc(item.oa) : '<span class="dash">—</span>'}</code></td>
+      <td><code>${esc(item.ir)}</code></td>
+      <td><code>${item.gm ? esc(item.gm) : '<span class="dash">—</span>'}</code></td>
+      <td style="color:${COL[item.k]};white-space:nowrap;">● ${KIND_LABEL[item.k]}</td>
+    </tr>`;
+  }
+  tableBox.innerHTML = `<table><thead><tr><th>OpenAI wire</th><th>Helix IR</th><th>Gemini wire</th><th>Kind</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function show(i) {
+  const item = current.filter((r) => !r.sec)[i];
+  if (!item) return;
+  detail.innerHTML = `
+    <p class="lead">
+      <span class="tag" style="color:${COL[item.k]};">${KIND_LABEL[item.k]}</span>
+      <span>${item.oa ? esc(item.oa) : '<span class="dash">nothing</span>'}</span>
+      <span class="arrow">→</span>
+      <span style="color:var(--accent);">${esc(item.ir)}</span>
+      <span class="arrow">→</span>
+      <span>${item.gm ? esc(item.gm) : '<span class="dash">nothing</span>'}</span>
+    </p>
+    <p>${esc(item.n)}<span class="src">src/${esc(item.s)}</span></p>`;
+}
+
+svg.addEventListener('pointerover', (e) => {
+  const row = e.target.closest('.map-row');
+  if (row) show(Number(row.dataset.i));
+});
+svg.addEventListener('focusin', (e) => {
+  const row = e.target.closest('.map-row');
+  if (row) show(Number(row.dataset.i));
+});
+
+for (const tab of [['tab-req', REQUEST], ['tab-res', RESPONSE]]) {
+  document.getElementById(tab[0]).addEventListener('click', () => {
+    current = tab[1];
+    document.getElementById('tab-req').setAttribute('aria-selected', String(tab[0] === 'tab-req'));
+    document.getElementById('tab-res').setAttribute('aria-selected', String(tab[0] === 'tab-res'));
+    detail.innerHTML = '<p>Pick a row to see what happens to that field.</p>';
+    render();
+  });
+}
+
+for (const btn of document.querySelectorAll('.key button')) {
+  btn.addEventListener('click', () => {
+    const k = btn.dataset.kind;
+    if (off.has(k)) off.delete(k); else off.add(k);
+    btn.setAttribute('aria-pressed', String(!off.has(k)));
+    render();
+  });
+}
+
+/* The three-way example: hovering any marked token lights its twins in the other
+   two columns — including the one place where there is no twin. */
+const tri = document.getElementById('tri');
+const light = (g, on) => {
+  for (const el of tri.querySelectorAll(`.g[data-g="${g}"]`)) el.classList.toggle('lit', on);
+};
+tri.addEventListener('pointerover', (e) => {
+  const g = e.target.closest('.g');
+  if (g) light(g.dataset.g, true);
+});
+tri.addEventListener('pointerout', (e) => {
+  const g = e.target.closest('.g');
+  if (g) light(g.dataset.g, false);
+});
+
+render();
+</script>
+</body>
+</html>

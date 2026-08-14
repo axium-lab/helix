@@ -14,6 +14,7 @@ npx serve docs
 | `sdk.html` | The `Helix` class: responses, streaming, files, models, errors, warnings |
 | `transports.html` | The four transports, their config, URL resolution, writing your own |
 | `dialects.html` | The four translation functions, the proxy recipe, provider asymmetries |
+| `mapping.html` | Every field, three formats: the interactive OpenAI ⟷ IR ⟷ Gemini map |
 | `reference.html` | The IR types, every export, and how to develop Helix itself |
 
 The design system is [llm-mock](https://llm-mock.dev/api.html)'s, deliberately:
@@ -25,3 +26,11 @@ a scroll container for wide tables.
 The content is derived from [`README.md`](../README.md),
 [`API.md`](../API.md) and [`CONCEPTS.md`](../CONCEPTS.md), which remain the
 source of truth. **When the public surface changes, those change first.**
+
+`mapping.html` is the one exception, and deliberately so: its field table is
+derived from the dialects themselves — `src/core/request.ts`,
+`src/core/response.ts`, `src/dialects/openai/{request,response}.chat.ts` and
+`src/dialects/gemini/{request,response}.ts` — because no prose file records the
+mapping field by field. Every row names its source file. **When a dialect gains
+or loses a field, this page changes with it**, and the `tests/fixtures/README.md`
+asymmetry list is the cross-check.
