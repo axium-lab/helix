@@ -100,6 +100,18 @@ new OpenAICompatibleTransport({
 
 ---
 
+## Install
+
+Published publicly on npm — no registry configuration and no token needed:
+
+```bash
+npm install @axium-lab/helix
+```
+
+Node 22 or newer; ESM and CJS builds both ship.
+
+---
+
 ## What it is for
 
 Two use cases from one engine:
