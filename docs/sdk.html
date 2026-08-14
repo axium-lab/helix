@@ -131,7 +131,7 @@
           <tr><td><code>stream(params)</code></td><td><code>AsyncIterable&lt;HelixEvent&gt;</code></td><td><strong>Not async.</strong> Returns an iterable immediately; the request goes out on iteration.</td></tr>
         </tbody>
       </table>
-      <p>A full request, with tools and a JSON schema:</p>
+      <p>A full request, with tools:</p>
 <pre><code><span class="tok-key">const</span> res = <span class="tok-key">await</span> helix.responses.<span class="tok-fn">create</span>({
   model: <span class="tok-str">'gpt-4o-mini'</span>,
   instructions: <span class="tok-str">'Be concise.'</span>,
@@ -193,6 +193,66 @@ res.metadata.raw       <span class="tok-com">// the untouched provider payload</
         <code>functionResponse</code> in a <code>user</code> part). The <code>openai</code> dialect splits them back
         out into <code>role: "tool"</code> messages when encoding.
       </div>
+
+      <h3 id="structured">Structured output</h3>
+      <p>
+        Asking for JSON is one field, <code>text.format</code>, in three shapes. Each provider spells the same
+        request differently, and Helix owns the spelling:
+      </p>
+<pre><code><span class="tok-key">type</span> <span class="tok-type">HelixResponseFormat</span> =
+  | { type: <span class="tok-str">'text'</span> }
+  | { type: <span class="tok-str">'json_object'</span> }                                       <span class="tok-com">// JSON, no schema</span>
+  | { type: <span class="tok-str">'json_schema'</span>; name: <span class="tok-type">string</span>; schema: <span class="tok-type">object</span>; strict?: <span class="tok-type">boolean</span> };
+
+<span class="tok-key">const</span> res = <span class="tok-key">await</span> helix.responses.<span class="tok-fn">create</span>({
+  model: <span class="tok-str">'gpt-4o-mini'</span>,
+  input: [{ role: <span class="tok-str">'user'</span>, content: [{ type: <span class="tok-str">'input_text'</span>, text: <span class="tok-str">'Weather in Valencia.'</span> }] }],
+  text: {
+    format: {
+      type: <span class="tok-str">'json_schema'</span>,
+      name: <span class="tok-str">'weather'</span>,
+      schema: {
+        type: <span class="tok-str">'object'</span>,
+        properties: { city: { type: <span class="tok-str">'string'</span> }, tempC: { type: <span class="tok-str">'number'</span> } },
+        required: [<span class="tok-str">'city'</span>, <span class="tok-str">'tempC'</span>],
+      },
+      strict: <span class="tok-key">true</span>,
+    },
+  },
+});
+
+<span class="tok-key">const</span> data = <span class="tok-type">JSON</span>.<span class="tok-fn">parse</span>(res.output_text);   <span class="tok-com">// the IR does not parse for you</span></code></pre>
+      <p>Where each shape lands on the wire:</p>
+      <table>
+        <thead><tr><th>Surface</th><th>Field</th><th><code>json_schema</code> becomes</th></tr></thead>
+        <tbody>
+          <tr><td>OpenAI <code>/v1/chat/completions</code></td><td><code>response_format</code></td><td><code>{ type: 'json_schema', json_schema: { name, schema, strict } }</code></td></tr>
+          <tr><td>OpenAI <code>/v1/responses</code></td><td><code>text.format</code></td><td>the same fields, one level flatter — no <code>json_schema</code> wrapper</td></tr>
+          <tr><td>Gemini <code>generateContent</code></td><td><code>generationConfig</code></td><td><code>responseMimeType: 'application/json'</code> <em>plus</em> <code>responseSchema</code> — two fields, one concept</td></tr>
+          <tr><td>Gemini Interactions</td><td><code>response_format</code></td><td><code>{ type: 'json', schema }</code></td></tr>
+        </tbody>
+      </table>
+      <div class="callout">
+        <strong>Asymmetry 9: Gemini schemas have no name.</strong> OpenAI requires one, so the trip is lossy in both
+        directions — going out, the name is dropped with a <code>lossy_conversion</code> warning; coming in, a
+        Gemini request decodes with the placeholder <code>name: 'response'</code>, because a nameless
+        <code>json_schema</code> is not a valid IR value. <code>strict</code> has no Gemini equivalent either and is
+        dropped on both Gemini surfaces (<code>unsupported_param</code>).
+      </div>
+      <div class="callout">
+        <strong>Gemini Interactions has no schema-less JSON mode.</strong> Its <code>response_format</code> is
+        schema-driven and the old <code>response_mime_type</code> is deprecated there, so a
+        <code>json_object</code> request is dropped with a warning rather than silently downgraded. Send a
+        <code>json_schema</code> instead. On <code>generateContent</code> it maps cleanly to
+        <code>responseMimeType: 'application/json'</code>.
+      </div>
+      <p>
+        Both Gemini surfaces send the schema through the same sanitiser as tool <code>parameters</code>: Gemini
+        accepts a subset of OpenAPI Schema and <strong>rejects the request outright</strong> on unknown keys, so
+        <code>additionalProperties</code>, <code>$schema</code>, <code>$id</code>, <code>$ref</code>,
+        <code>strict</code>, <code>definitions</code> and <code>$defs</code> are stripped and reported. A schema
+        copied from an OpenAI example is otherwise a 400 — see <a href="#warnings">fidelity warnings</a>.
+      </p>
     </section>
 
     <section id="streaming">

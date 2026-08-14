@@ -92,6 +92,7 @@
           <tr><td><code>HelixRole</code></td><td><code>'user'</code> · <code>'assistant'</code> · <code>'system'</code> · <code>'developer'</code> — <strong>no <code>tool</code> role</strong>: a tool result is a content part here</td></tr>
           <tr><td><code>HelixTool</code></td><td><code>{ type: 'function'; name; description?; parameters?; strict? }</code></td></tr>
           <tr><td><code>HelixToolChoice</code></td><td><code>'auto'</code> · <code>'none'</code> · <code>'required'</code> · <code>{ name }</code></td></tr>
+          <tr><td><code>HelixResponseFormat</code></td><td><code>{ type: 'text' }</code> · <code>{ type: 'json_object' }</code> · <code>{ type: 'json_schema'; name; schema; strict? }</code> — Gemini has no name and no <code>strict</code> (<strong>asymmetry 9</strong>); see <a href="sdk.html#structured">structured output</a></td></tr>
         </tbody>
       </table>
       <div class="callout">
