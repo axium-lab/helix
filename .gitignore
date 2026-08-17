@@ -10,7 +10,7 @@ coverage/
 # which the pattern above still ignores.
 !.env.test
 
-# Service account credentials (Vertex / GCS)
+# Service account credentials (Gemini Enterprise / GCS)
 key-*.json
 *-credentials.json
 

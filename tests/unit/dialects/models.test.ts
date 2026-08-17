@@ -134,6 +134,140 @@ describe('models — round trip', () => {
   );
 });
 
+describe('models — the Gemini Enterprise envelope, tolerant in and canonical out', () => {
+  // The one body the two endpoints serving this dialect disagree on. Everything
+  // else about Gemini Enterprise is an address, which is why it is a transport.
+
+  const geminiEnterpriseList = (): ModelInfo[] =>
+    expectOperation(
+      geminiDialect.decodeResponse(
+        {
+          status: 200,
+          body: loadFixture('gemini', 'gemini-enterprise-models-list.response.json'),
+        },
+        listOp('gemini'),
+      ),
+      'models.list',
+    ).models;
+
+  it('decodes the publisherModels envelope', () => {
+    const raw = loadFixture('gemini', 'gemini-enterprise-models-list.response.json');
+    expect(raw.publisherModels).toBeDefined();
+    expect(raw.models).toBeUndefined();
+
+    const models = geminiEnterpriseList();
+    expect(models.length).toBe(raw.publisherModels.length);
+    expect(models[0]?.metadata?.provider).toBe('gemini');
+  });
+
+  it('strips the publishers/{publisher}/models/ prefix to a bare id', () => {
+    const raw = loadFixture('gemini', 'gemini-enterprise-models-list.response.json');
+    expect(raw.publisherModels[0].name).toBe(
+      'publishers/google/models/gemini-3.1-pro-preview',
+    );
+
+    // Bare, and therefore comparable with OpenAI's `gpt-4o-mini`.
+    expect(geminiEnterpriseList().every((m) => !m.id.includes('/'))).toBe(true);
+    expect(geminiEnterpriseList()[0]?.id).toBe('gemini-3.1-pro-preview');
+  });
+
+  it('strips the fully-qualified project/location form too', () => {
+    // What Gemini Enterprise returns when the collection is listed under a project.
+    const models = expectOperation(
+      geminiDialect.decodeResponse(
+        {
+          status: 200,
+          body: {
+            publisherModels: [
+              {
+                name: 'projects/p1/locations/us-central1/publishers/google/models/gemini-3.6-flash',
+                displayName: 'Gemini 3.6 Flash',
+              },
+            ],
+          },
+        },
+        listOp('gemini'),
+      ),
+      'models.list',
+    ).models;
+
+    expect(models[0]?.id).toBe('gemini-3.6-flash');
+  });
+
+  it('handles publishers other than google', () => {
+    // Model Garden serves `publishers/meta/models/llama-…`. Hardcoding `google`
+    // would leave those ids mangled.
+    const models = expectOperation(
+      geminiDialect.decodeResponse(
+        {
+          status: 200,
+          body: {
+            publisherModels: [
+              { name: 'publishers/meta/models/llama-3.3-70b-instruct-maas' },
+            ],
+          },
+        },
+        listOp('gemini'),
+      ),
+      'models.list',
+    ).models;
+
+    expect(models[0]?.id).toBe('llama-3.3-70b-instruct-maas');
+  });
+
+  it('omits the token limits Gemini Enterprise does not report', () => {
+    // Rather than inventing them. A fabricated context window would have a client
+    // sizing prompts against a lie.
+    const model = geminiEnterpriseList()[0];
+    expect(model?.display_name).toBeTruthy();
+    expect(model?.context_window).toBeUndefined();
+    expect(model?.max_output_tokens).toBeUndefined();
+
+    // The Gemini Enterprise-only fields stay reachable.
+    const raw = model?.metadata?.raw as Record<string, unknown>;
+    expect(raw.launchStage).toBeDefined();
+    expect(raw.versionId).toBeDefined();
+  });
+
+  it('decodes a bare publisherModel on models.get', () => {
+    // Gemini Enterprise answers models.get with no envelope at all, so only the prefix
+    // differs from AI Studio.
+    const model = expectOperation(
+      geminiDialect.decodeResponse(
+        {
+          status: 200,
+          body: loadFixture('gemini', 'gemini-enterprise-model-get.response.json'),
+        },
+        getOp('gemini', 'gemini-3.6-flash'),
+      ),
+      'models.get',
+    ).model;
+
+    expect(model.id).toBe('gemini-3.6-flash');
+    expect(model.display_name).toBe('Gemini 3.6 Flash');
+  });
+
+  it('re-emits the AI Studio shape, deliberately asymmetric', () => {
+    // A proxy fronting Gemini Enterprise serves clients that speak the AI Studio shape —
+    // no client speaks "Gemini Enterprise" as a format distinct from Gemini.
+    const body = geminiDialect.encodeResponse(
+      { operation: 'models.list', models: geminiEnterpriseList() },
+      listOp('gemini'),
+    ).body as Record<string, any>;
+
+    expect(body.models).toBeDefined();
+    expect(body.publisherModels).toBeUndefined();
+    expect(body.models[0].name).toBe('models/gemini-3.1-pro-preview');
+  });
+
+  it('leaves the AI Studio envelope working exactly as before', () => {
+    // The tolerance must not have cost the original path anything.
+    const models = decodeList('gemini');
+    expect(models[0]?.context_window).toBeGreaterThan(0);
+    expect(models.every((m) => !m.id.includes('/'))).toBe(true);
+  });
+});
+
 describe('models — cross-dialect', () => {
   it('serves a Gemini catalogue to an OpenAI client', () => {
     const clientOp = listOp('openai');

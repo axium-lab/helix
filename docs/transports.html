@@ -48,6 +48,7 @@
       <li><a href="#openai">OpenAI</a></li>
       <li><a href="#azure">Azure</a></li>
       <li><a href="#gemini">Gemini</a></li>
+      <li><a href="#gemini-enterprise">Gemini Enterprise</a></li>
       <li><a href="#compatible">OpenAI-compatible</a></li>
     </ul>
     <p class="toc-group">Behaviour</p>
@@ -83,8 +84,9 @@
 transports.<span class="tok-fn">openai</span>({ apiKey });
 transports.<span class="tok-fn">openaiCompatible</span>({ baseUrl, apiKey });
 transports.<span class="tok-fn">gemini</span>({ apiKey });
-transports.<span class="tok-fn">azure</span>({ apiKey, baseUrl, apiVersion });</code></pre>
-      <p><strong>Not implemented:</strong> <code>VertexTransport</code>, <code>AnthropicTransport</code>.</p>
+transports.<span class="tok-fn">azure</span>({ apiKey, baseUrl, apiVersion });
+transports.<span class="tok-fn">geminiEnterprise</span>({ projectId, location, credentials });</code></pre>
+      <p><strong>Not implemented:</strong> <code>AnthropicTransport</code>.</p>
     </section>
 
     <section id="shared">
@@ -160,7 +162,44 @@ transports.<span class="tok-fn">azure</span>({ apiKey, baseUrl, apiVersion });</
         history, and the query already belongs to the dialect (Gemini's streaming route carries <code>?alt=sse</code>).
         Staying out of it keeps the two layers disjoint.
       </div>
-      <p><strong>Vertex AI is not implemented.</strong> It would be a second transport over the same <code>gemini</code> dialect — plus the awkward part: Vertex has no Files API at all, and is backed by Google Cloud Storage instead.</p>
+    </section>
+
+    <section id="gemini-enterprise">
+      <h2>Gemini Enterprise</h2>
+      <p class="section-sub">The second endpoint over the <code>gemini</code> dialect, and the clearest proof of the axis split. It answers <code>generateContent</code> byte-identically to AI Studio, so it needed <strong>no translation code at all</strong>.</p>
+<pre><code><span class="tok-key">new</span> <span class="tok-fn">GeminiEnterpriseTransport</span>({
+  projectId: <span class="tok-str">'my-project'</span>,
+  location: <span class="tok-str">'us-central1'</span>,   <span class="tok-com">// or 'global'</span>
+  credentials,                <span class="tok-com">// the parsed service account JSON key</span>
+});</code></pre>
+      <div class="note">
+        <strong>It reads no request body — unlike Azure.</strong> Azure has to reach into <code>body.model</code> to find its
+        deployment. Gemini Enterprise needs nothing, because the <code>gemini</code> dialect already puts the model in the URI, so the
+        rewrite is path-to-path:
+        <br><br>
+        <code>/v1beta/models/{m}:generateContent</code> → <code>/v1/projects/{p}/locations/{l}/publishers/google/models/{m}:generateContent</code>
+      </div>
+      <h3>Authentication</h3>
+      <p>Four ways, resolved in order. This is why <code>prepare</code> is async.</p>
+      <ol>
+        <li><code>accessToken</code> — a token you already have, used as given.</li>
+        <li><code>getAccessToken()</code> — delegation, for Workload Identity Federation or impersonation. Return <code>{ token, expiresAt }</code> to have it cached.</li>
+        <li><code>credentials</code> — a service account key. Helix signs the RS256 JWT with <code>crypto.subtle</code> and exchanges it, caching until expiry. <strong>No dependency is involved.</strong></li>
+        <li>Nothing — the GCE/Cloud Run metadata server, which is how this runs on Google's own compute.</li>
+      </ol>
+      <h3>Two things Gemini Enterprise does not serve</h3>
+      <p>Both answer 404 on the real service, so both are refused with a message naming the alternative rather than forwarded.</p>
+      <ul>
+        <li><strong>The Interactions surface</strong>, hence <code>capabilities.responseState: false</code>.</li>
+        <li><strong>The Files API.</strong> Set <code>bucketUri</code> to back <code>files.*</code> with Google Cloud Storage — ids become <code>gs://bucket/object</code> — or skip uploads entirely, since the dialect already accepts a <code>gs://</code> URI as a <code>file_id</code>. Files need the optional <code>@google-cloud/storage</code> package, and <code>credentials</code> or ADC specifically: the Storage client mints its own token and cannot take a bearer one.</li>
+      </ul>
+      <div class="note">
+        <strong>The model catalogue is pinned to <code>v1beta1</code>, and is global.</strong> Verified against a live project:
+        <code>GET /v1beta1/publishers/google/models</code> answers 200, while <code>v1</code> and the project-qualified form
+        both 404 — even though inference works on <code>v1</code> and <em>requires</em> the project. The two are told apart
+        by the <code>:verb</code> suffix. Same shape as Azure's hardcoded deployments api-version; do not "modernise" it
+        without checking against a live project.
+      </div>
     </section>
 
     <section id="compatible">
@@ -247,6 +286,13 @@ res.status   <span class="tok-com">// 429 — a WireResponse, not a thrown error
         <strong>A third would mean the contract should grow multi-step operations</strong> rather than keep
         collecting exceptions.
       </div>
+      <p><strong>Gemini Enterprise was the first real test of that warning, and it passed.</strong> It needed no body read for
+      generation or models, because the <code>gemini</code> dialect already puts the model in the path — where Azure has to
+      reach into <code>body.model</code>, Gemini Enterprise reads nothing. The one place it does open a body is <code>files.*</code>,
+      which Gemini Enterprise does not serve at all and which is diverted to Cloud Storage; that path both takes the upload apart and
+      <em>synthesises</em> the response, which is genuinely new and annotated as such. If a fourth appears, the shape the
+      contract wants is an operation expressing several round trips to a possibly different service — which would absorb
+      Gemini's resumable upload and this at once.</p>
     </section>
 
     <section id="custom">
@@ -278,10 +324,11 @@ res.status   <span class="tok-com">// 429 — a WireResponse, not a thrown error
   }
 }</code></pre>
       <div class="callout">
-        <code>prepare</code> is <strong>async because some endpoints have to mint credentials</strong> — Vertex
-        exchanges a service account for an OAuth token, and that is a network round trip of its own. It is public
-        for inspection and logging (seeing exactly what would go on the wire), <strong>not</strong> as a step
-        callers are expected to remember: <code>send</code> and <code>sendStream</code> already call it.
+        <code>prepare</code> is <strong>async because some endpoints have to mint credentials</strong> — Gemini Enterprise
+        exchanges a service account for an OAuth token, and that is a network round trip of its own, <strong>which it
+        now actually does</strong>. It is public for inspection and logging (seeing exactly what would go on the wire),
+        <strong>not</strong> as a step callers are expected to remember: <code>send</code> and <code>sendStream</code>
+        already call it.
       </div>
       <p>Then pass it to <code>Helix</code> like any other. The dialect is resolved from the <code>dialect</code> field; pass <code>config.dialect</code> explicitly only if it is a translator that is not in the built-in registry.</p>
     </section>

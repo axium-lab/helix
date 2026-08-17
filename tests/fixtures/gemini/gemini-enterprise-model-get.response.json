@@ -1,0 +1,7 @@
+{
+  "name": "publishers/google/models/gemini-3.6-flash",
+  "versionId": "3.6",
+  "displayName": "Gemini 3.6 Flash",
+  "description": "Frontier-class model balancing capability and cost.",
+  "launchStage": "GA"
+}

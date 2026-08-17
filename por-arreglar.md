@@ -5,6 +5,44 @@ when its fix lands and its `it.fails` test goes green.
 
 ---
 
+### 🔴 A GCP service account key is committed in the Axium repo — rotate it
+
+**Not a code defect, and not fixable from this repo.** Listed here because it was
+found while wiring Gemini Enterprise, and because a leaked key does not stop being
+leaked by being noticed.
+
+The service account **`axium-test-vertex@internal-infra-469320.iam.gserviceaccount.com`**
+— the one the integration tier authenticates with — has its **private key in two
+places**:
+
+| Where | State | Severity |
+|---|---|---|
+| `axium/api/documentation/postman.v2.json` | **committed and pushed** to Azure DevOps, base64 inside a Postman request body | 🔴 in git history |
+| `helix/.env` | plaintext on disk, in the `VERTEX` notes block | 🟠 untracked, local only |
+| `helix/.env.test.local` | plaintext on disk, written on 2026-08-15 for the integration tier | 🟠 git-ignored by design |
+
+Verified with `git ls-files --error-unmatch documentation/postman.v2.json`, which
+matches, and `git log` on that path, which reaches commit `0bc57b4`.
+
+**Rewriting history is not enough on its own** — anyone who cloned or forked has
+it, and Azure DevOps keeps it reachable through the PR that introduced it. Order
+of operations:
+
+1. **Rotate first.** Disable the key in IAM and issue a new one. Everything below
+   is cleanup; this is the only step that actually revokes access.
+2. Scrub `postman.v2.json` (the whole request body, not just the key) and decide
+   whether the history rewrite is worth it for a test-only project.
+3. Move the new key into `.env.test.local` only, and keep `.env` for notes with no
+   secrets in them.
+
+The key grants Gemini Enterprise inference on `internal-infra-469320` plus
+read/write on the `axium-test` Cloud Storage bucket — both billable.
+
+Axium's own `roto.md` is arguably the better home for this; it is duplicated
+neither there nor tracked anywhere else yet.
+
+---
+
 ### Non-text `response_format` is dropped in silence on Interactions
 
 `ResponseFormat` is a `oneOf` over `text`, `audio`, `image` and `video`, and may be

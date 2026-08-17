@@ -135,6 +135,47 @@ describe('gemini routes — the models/ prefix inconsistency', () => {
       }).path,
     ).toBe('/v1beta/models/gemini-3.6-flash:generateContent');
   });
+
+  it('strips the two extra namings Gemini Enterprise adds for the same thing', () => {
+    // Gemini Enterprise qualifies a model by publisher, and optionally by project and
+    // region. All three reduce to the bare id the IR compares on.
+    expect(
+      stripModelPrefix('publishers/google/models/gemini-3.6-flash'),
+    ).toBe('gemini-3.6-flash');
+    expect(
+      stripModelPrefix(
+        'projects/p1/locations/us-central1/publishers/google/models/gemini-3.6-flash',
+      ),
+    ).toBe('gemini-3.6-flash');
+  });
+
+  it('strips any publisher, not just google', () => {
+    // Model Garden serves `publishers/meta/models/llama-…`.
+    expect(
+      stripModelPrefix('publishers/meta/models/llama-3.3-70b-instruct-maas'),
+    ).toBe('llama-3.3-70b-instruct-maas');
+  });
+
+  it('leaves a bare id alone however odd it looks', () => {
+    // Anchored, so nothing that merely contains the words is touched.
+    expect(stripModelPrefix('my-models/thing')).toBe('my-models/thing');
+    expect(stripModelPrefix('publishers/google/tuned/x')).toBe(
+      'publishers/google/tuned/x',
+    );
+  });
+
+  it('builds a plain Gemini path from a Gemini Enterprise-qualified model', () => {
+    // The dialect always emits the AI Studio route; turning it into a Gemini Enterprise URL
+    // is the transport's job, and it needs the bare id to start from.
+    expect(
+      routeFor({
+        operation: 'responses.create',
+        surface: 'gemini.generate',
+        model: 'publishers/google/models/gemini-3.6-flash',
+        stream: false,
+      }).path,
+    ).toBe('/v1beta/models/gemini-3.6-flash:generateContent');
+  });
 });
 
 describe('gemini routes — round trip', () => {
@@ -179,7 +220,7 @@ describe('gemini routes — files', () => {
   });
 
   it('keeps the files/ prefix, unlike model ids', () => {
-    // A file id is opaque — `file-…` on OpenAI, `files/…` here, `gs://…` on Vertex
+    // A file id is opaque — `file-…` on OpenAI, `files/…` here, `gs://…` on Gemini Enterprise
     // — so the prefixed form is canonical and nothing should parse it.
     expect(matchRoute('GET', '/v1beta/files/abc123')).toEqual({
       operation: 'files.get',

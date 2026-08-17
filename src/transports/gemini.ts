@@ -1,10 +1,14 @@
 /**
- * Google AI Studio — the endpoint that speaks the `gemini` dialect.
+ * Google AI Studio — one of the two endpoints that speak the `gemini` dialect.
  *
- * Vertex AI is a separate transport over this same dialect (service account auth,
- * a regional host, and files backed by Cloud Storage), and lands in the resources
- * phase. That it is a transport and not a dialect is the whole payoff of splitting
- * the axes.
+ * The other is `gemini-enterprise.ts`: same dialect, service account auth, a
+ * regional host, and files backed by Cloud Storage. That it is a transport and
+ * not a dialect is the whole payoff of splitting the axes — it needed no
+ * translation code.
+ *
+ * What differs here is the auth (an API key, not OAuth) and, more surprisingly,
+ * that **this** endpoint is the richer of the two: AI Studio serves a real Files
+ * API and the Interactions surface, and Gemini Enterprise serves neither.
  */
 
 import { FULL_CAPABILITIES, HelixError, isMultipartBody } from '../core/index.js';
@@ -81,8 +85,8 @@ export class GeminiTransport extends HttpTransport {
    *
    * But `encodeRequest` returns **one** `WireRequest`, so neither layer can do this
    * alone. It lives in the transport because the `X-Goog-Upload-*` headers are
-   * delivery mechanics, not API semantics — the same reason Vertex will use Cloud
-   * Storage for the identical dialect.
+   * delivery mechanics, not API semantics — the same reason Gemini Enterprise
+   * uses Cloud Storage for the identical dialect.
    *
    * The cost is that this reads the body, which `transport.ts` states it does not.
    * That is the second such exception after Azure, and it is deliberate: **if a

@@ -38,8 +38,8 @@ export interface Transport {
    * Completes a dialect-built request so it can travel: absolute URL, auth
    * header, any provider-mandated query parameter, a refreshed token if needed.
    *
-   * Async because some endpoints have to mint credentials — Vertex exchanges a
-   * service account for an OAuth token.
+   * Async because some endpoints have to mint credentials — Gemini Enterprise
+   * exchanges a service account for an OAuth token.
    *
    * **`send` and `sendStream` already call this.** It is public for inspection and
    * logging (seeing exactly what would go on the wire), not as a step callers are
