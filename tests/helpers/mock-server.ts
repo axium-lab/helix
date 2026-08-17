@@ -26,6 +26,15 @@ export const MOCK = {
    */
   openaiBaseUrl: `${root}/openai/v1`,
   geminiBaseUrl: `${root}/gemini`,
+  /**
+   * Gemini Enterprise, under the name v0.1 gave it. Re-verified 2026-08-15: it serves
+   * generation, streaming and the publisher-model collection faithfully, and
+   * enforces `Authorization: Bearer` like the real thing.
+   *
+   * No version segment, because Gemini Enterprise's own version is part of the path the
+   * transport builds — unlike the Gemini prefix above.
+   */
+  geminiEnterpriseBaseUrl: `${root}/gemini-enterprise`,
 } as const;
 
 /**

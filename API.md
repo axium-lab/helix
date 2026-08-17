@@ -120,12 +120,44 @@ new OpenAITransport({ apiKey, baseUrl?, organization?, project? })
 new AzureTransport({ apiKey, baseUrl, apiVersion, deployment? })
 new GeminiTransport({ apiKey, baseUrl? })
 new OpenAICompatibleTransport({ baseUrl, apiKey?, capabilities? })
+new GeminiEnterpriseTransport({ projectId, location, baseUrl?, publisher?,
+                                apiVersion?, bucketUri?,
+                                credentials? | accessToken? | getAccessToken? })
 ```
 
 All accept `timeoutMs` and `fetchImpl`. Equivalent factories exist as
 `transports.openai(config)` and so on.
 
-**Not implemented:** `VertexTransport`, `AnthropicTransport`.
+**Not implemented:** `AnthropicTransport`.
+
+### `GeminiEnterpriseTransport` in detail
+
+Speaks the `gemini` dialect. `location` is a region (`us-central1`) or `global`,
+and picks the host unless `baseUrl` overrides it. `publisher` defaults to
+`google`; Model Garden also serves `meta`, `anthropic` and others, one publisher
+per transport.
+
+Authentication resolves in this order, and `prepare()` is async because of it:
+
+1. `accessToken` — used as given, never refreshed.
+2. `getAccessToken()` — return a string, or `{ token, expiresAt }` to be cached.
+3. `credentials` — a parsed service account key. Helix signs the RS256 JWT with
+   `crypto.subtle` and exchanges it, caching until expiry.
+4. Nothing — the GCE/Cloud Run metadata server.
+
+`capabilities` reports `responseState: false` (no Interactions surface) and
+`files` only when `bucketUri` is set. Asking for either anyway throws
+`invalid_request` naming the alternative.
+
+```ts
+export declare class GoogleAuth {
+  constructor(config?: GoogleAuthConfig);
+  token(): Promise<string>;
+}
+```
+
+Exported for its own sake: reaching a sibling Google API needs exactly this, and
+should not require adding `google-auth-library`.
 
 ### Why `send` does not throw on a 4xx
 

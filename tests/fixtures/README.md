@@ -22,6 +22,15 @@ cross-dialect test table-driven (`from × to × case`).
 | `interactions-simple.response.json` | **captured** from llm-mock |
 | `interactions-stream.sse.txt` | **captured** from llm-mock |
 | `interactions-tool-roundtrip.*` | hand-written to spec — llm-mock ignores `tools` |
+| `gemini-enterprise-models-list.response.json` | **captured** from llm-mock (`/gemini-enterprise`) |
+| `gemini-enterprise-model-get.response.json` | **captured** from llm-mock (`/gemini-enterprise`) |
+
+The `gemini-enterprise-` prefix marks payloads from the **other endpoint** serving this same
+dialect, not another surface. Generation and streaming need no such files: Gemini Enterprise
+answers those byte-identically to AI Studio, which is the whole reason it is a
+transport and not a dialect. Only the model collection differs — a
+`publisherModels` envelope with `publishers/google/models/…` names — so only that
+one is captured. See the header of `src/dialects/gemini/models.ts`.
 
 The `interactions-` prefix marks the second Gemini surface, the same way
 `responses-` marks OpenAI's — two wire formats per dialect, so the filename has to

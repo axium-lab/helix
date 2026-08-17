@@ -13,9 +13,13 @@ export interface Capabilities {
   /** Can serve incremental responses. */
   streaming: boolean;
   /**
-   * Has a files API — directly or emulated. Vertex AI has none of its own and
-   * fronts Google Cloud Storage instead, which still reports `true`, because from
-   * the caller's side `files.create` works.
+   * Has a files API — directly or emulated.
+   *
+   * Gemini Enterprise is the case that makes "or emulated" matter: it has no
+   * Files API of its own and fronts Google Cloud Storage instead. Configure a
+   * bucket and it reports `true`, because from the caller's side `files.create`
+   * works and returns a usable id; leave the bucket out and it reports `false`,
+   * because then it genuinely does not.
    */
   files: boolean;
   /** Can enumerate models. Azure can, but through a different endpoint. */

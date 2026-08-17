@@ -5,8 +5,9 @@ Translation between LLM wire formats, plus a provider-agnostic SDK.
 **A single npm package, with no server and no process of its own.** It gets
 imported. The parent project, **Axium**, is what exposes HTTP.
 
-> **Branch `refactor`.** Complete rewrite of v0.1, which is frozen under
-> [`old_code/`](./old_code) as a reference and is neither compiled nor tested.
+> **Branch `refactor`.** Complete rewrite of v0.1, which is frozen on `main` as a
+> reference and is neither compiled nor tested. It used to be vendored here under
+> `old_code/`; consult it with `git show main:<path>` instead.
 
 ---
 
@@ -61,7 +62,7 @@ point of separating the two.
 | `AzureTransport` | `openai` | ✅ | ✅ | ✅ | ✅ |
 | `OpenAICompatibleTransport` | `openai` | ✅ | ✅ | ⚠️ | ⚠️ |
 | `GeminiTransport` | `gemini` | ✅ | ✅ | ✅ | ✅ |
-| **Vertex AI** | `gemini` | ❌ **not implemented** | | | |
+| `GeminiEnterpriseTransport` | `gemini` | ✅ | ✅ | ✅ | ⚠️ via Cloud Storage |
 | **Anthropic** | `anthropic` | ❌ **not implemented** | | | |
 | **Bedrock** | `anthropic` | ❌ not planned | | | |
 
@@ -76,6 +77,35 @@ new OpenAICompatibleTransport({
   capabilities: { files: false, models: false },
 });
 ```
+
+⚠️ **Gemini Enterprise** — the product Google used to call **Vertex AI** — **has
+no Files API.** `GeminiEnterpriseTransport` backs `files.*` with Google Cloud
+Storage when you give it a bucket, and reports `capabilities.files: false` when
+you do not. Ids are `gs://bucket/object`, which the `gemini` dialect already
+accepts as a `file_id` — so you can also skip uploads entirely and reference an
+object you put there yourself.
+
+Gemini Enterprise authenticates with OAuth rather than a key, in four ways:
+
+```ts
+const where = { projectId, location: 'us-central1' };
+
+// A service account key. Helix signs the JWT itself — no extra dependency.
+new GeminiEnterpriseTransport({ ...where, credentials });
+
+// A token you already have.
+new GeminiEnterpriseTransport({ ...where, accessToken });
+
+// Delegation, for Workload Identity Federation or impersonation.
+new GeminiEnterpriseTransport({ ...where, getAccessToken });
+
+// Nothing: the GCE/Cloud Run metadata server. How this runs on Google's compute.
+new GeminiEnterpriseTransport(where);
+```
+
+Files need `credentials` or ADC specifically: the Storage client mints its own
+token and takes a key, so an `accessToken` authenticates the model endpoint but
+not Storage.
 
 ### Operations
 
@@ -173,7 +203,7 @@ multi-step operations rather than collect exceptions.**
 
 ---
 
-## Zero runtime dependencies
+## No required runtime dependencies
 
 `package.json` declares no `dependencies`. The provider SDKs are devDependencies
 used through `import type` only, to type foreign wire formats without shipping
@@ -183,6 +213,13 @@ them — enforced by `verbatimModuleSyntax` and verified at build time by
 
 That check matters: a leaked type would turn a devDependency into a peer
 dependency for every consumer, and TypeScript gives no warning about it.
+
+**One `optionalDependency`:** `@google-cloud/storage`, which backs `files.*` on
+Gemini Enterprise. It is reached through a dynamic `import()` that only runs when
+you configure a bucket, and `tsup` marks it external so it is never inlined —
+leaving it out of the bundle entirely rather than shipping 1.9 MB to everyone.
+Install it if you want files there; otherwise nothing changes for you. Everything
+else, OAuth signing included, is plain `fetch` and `crypto.subtle`.
 
 ---
 
@@ -224,9 +261,9 @@ failure throws just as convincingly as a missing implementation.
 
 ---
 
-## Why `old_code/` is kept
+## Why v0.1 is kept
 
-v0.1 is frozen there with 8 ADRs, as a map of provider quirks paid for against
+v0.1 is frozen on `main` with 8 ADRs, as a map of provider quirks paid for against
 real APIs. Several were carried into this rewrite and re-confirmed against a live
 server:
 
@@ -235,7 +272,10 @@ server:
   (ADR-0004).
 - Gemini Files enforces a **fixed 48 h retention**; `purpose` and `expires_after`
   are accepted and ignored.
-- Vertex AI has no Files API at all.
+- Gemini Enterprise has no Files API at all, and is fronted by Cloud Storage instead.
+- Gemini Enterprise lists publisher models **globally and only on `v1beta1`** — the
+  project-qualified path 404s, and so does `v1`. The same shape as Azure's pinned
+  api-version above, re-confirmed against a live project on 2026-08-15.
 - Eleven error categories with `httpStatus` fallbacks (502 connection, 504 timeout,
   500 otherwise) so an error can be forwarded straight to a client (ADR-0006).
 

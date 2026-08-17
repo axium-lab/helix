@@ -1,0 +1,46 @@
+{
+  "publisherModels": [
+    {
+      "name": "publishers/google/models/gemini-3.1-pro-preview",
+      "versionId": "3.1",
+      "displayName": "Gemini 3.1 Pro Preview",
+      "description": "Most intelligent Gemini model.",
+      "launchStage": "PUBLIC_PREVIEW"
+    },
+    {
+      "name": "publishers/google/models/gemini-3.6-flash",
+      "versionId": "3.6",
+      "displayName": "Gemini 3.6 Flash",
+      "description": "Frontier-class model balancing capability and cost.",
+      "launchStage": "GA"
+    },
+    {
+      "name": "publishers/google/models/gemini-3-flash-preview",
+      "versionId": "3.0",
+      "displayName": "Gemini 3 Flash Preview",
+      "description": "Fast general-purpose model.",
+      "launchStage": "PUBLIC_PREVIEW"
+    },
+    {
+      "name": "publishers/google/models/gemini-3.5-flash-lite",
+      "versionId": "3.5",
+      "displayName": "Gemini 3.5 Flash-Lite",
+      "description": "Low-latency, high-throughput model.",
+      "launchStage": "GA"
+    },
+    {
+      "name": "publishers/google/models/text-embedding-005",
+      "versionId": "005",
+      "displayName": "Text Embedding 005",
+      "description": "Text embedding model.",
+      "launchStage": "GA"
+    },
+    {
+      "name": "publishers/google/models/gemini-embedding-001",
+      "versionId": "001",
+      "displayName": "Gemini Embedding 001",
+      "description": "Text embedding model.",
+      "launchStage": "GA"
+    }
+  ]
+}

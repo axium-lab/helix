@@ -6,6 +6,104 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 with pre-1.0 conventions: minor bumps signal BREAKING changes; patch bumps are safe.
 
+## [0.3.0] — 2026-08-15
+
+> **On the name.** This endpoint is what Google used to call **Vertex AI**. Google
+> is retiring that name, and its own service already says so — a 404 from it
+> points at `docs.cloud.google.com/gemini-enterprise-agent-platform/`. The library
+> follows, which also restores the name v0.1 used (`provider: 'gemini-enterprise'`,
+> see `[0.1.0]` below) and the one llm-mock has served under all along. The hosts
+> still read `aiplatform.googleapis.com`; that is Google's business, not ours.
+
+### Added
+
+- **Gemini Enterprise**, as `GeminiEnterpriseTransport` — a fifth endpoint over
+  the existing `gemini` dialect. It answers `generateContent` byte-identically to
+  Google AI Studio, so generation, streaming and error mapping needed **no
+  translation code at all**: the transport rewrites paths and mints a token, and that is the whole
+  of it.
+
+  It is also the first real test of the warning in `transport.ts` about
+  collecting body-reading exceptions, and it **passes**. Azure has to reach into
+  `body.model` to find its deployment; this one reads nothing, because the
+  `gemini` dialect already puts the model in the URI.
+  `grep "req\.body" src/transports/gemini-enterprise.ts` returns nothing, which is
+  the claim in one line.
+
+- **`GoogleAuth`**, the OAuth exchange, exported in its own right. Four ways to
+  get a token, resolved in order: a static `accessToken`, a `getAccessToken()`
+  callback, a service account key, or the GCE/Cloud Run metadata server. The JWT
+  is signed with `crypto.subtle` and cached until expiry behind a single in-flight
+  promise, so concurrent requests mint once rather than once each.
+
+  **This added no dependency.** `crypto.subtle` is a platform global, not a
+  package — worth saying, because "we added OAuth" usually means otherwise.
+
+- **Files, backed by Google Cloud Storage.** Gemini Enterprise has no Files API;
+  configure `bucketUri` and `files.*` reads and writes objects instead, with ids
+  that are `gs://bucket/object`. Since the `gemini` dialect already maps `file_id`
+  ⇄ `fileUri`, such an id is usable in a generation request whether or not it came
+  from Helix — so uploading through Helix is a convenience, not a requirement.
+
+  This needs `@google-cloud/storage`, the package's **first and only
+  `optionalDependency`**. It is loaded by a dynamic `import()` reached only when a
+  bucket is configured, and marked external in `tsup` so it is not inlined —
+  without that it bundled 1.9 MB into `transports/index.js` for every consumer,
+  including those who only use OpenAI. Missing, it throws a message naming the
+  fix.
+
+### Changed
+
+- **`stripModelPrefix` now strips two extra namings** of a model —
+  `publishers/{publisher}/models/…` and the fully qualified
+  `projects/{p}/locations/{l}/publishers/{publisher}/models/…` — for any
+  publisher, not just `google`. Ids that previously survived one of those prefixes
+  intact now come back bare. **This is the breaking change behind the minor
+  bump**, and it is the intended behaviour: the IR stores bare ids so `model` is
+  comparable across providers.
+
+- **`decodeModelList` accepts a `publisherModels` envelope** as well as `models`.
+  Gemini Enterprise names the collection after what it holds; AI Studio after the
+  resource. The encoder is unchanged and still emits only the AI Studio shape,
+  which is deliberate: a proxy fronting it serves clients that speak that shape,
+  since no client speaks "Enterprise" as a format distinct from Gemini. Reasoned
+  in the header of `src/dialects/gemini/models.ts`, including why a `WireSurface`
+  cannot express this and when it would become the right answer.
+
+### Verified against live Gemini Enterprise, 2026-08-15
+
+Two quirks that only a real project could settle, and that the `0.2.0` notes
+below correctly said were unverifiable without credentials:
+
+- **The model catalogue is global and pinned to `v1beta1`.**
+  `GET /v1beta1/publishers/google/models` answers 200; the same path on `v1`
+  answers **404**, and so does the project- and location-qualified form on either
+  version. Inference is the opposite: it is billed to a project in a region and
+  works on `v1`. The two are told apart by the `:verb` suffix, which is Google's
+  own distinction between an operation and a resource. This is the same shape as
+  Azure's hardcoded `DEPLOYMENTS_API_VERSION` (ADR-0004), and gets the same
+  treatment. **Do not "modernise" it without checking against a live project.**
+- **Model availability is per project *and* per region.** An id in the public
+  catalogue can still 404 for a given project, which reads exactly like a routing
+  bug and is not one. Hence `HELIX_GEMINI_ENTERPRISE_MODEL` in the integration
+  tier.
+
+The service-account JWT flow, the regional host, streaming, and the Cloud Storage
+file lifecycle were all exercised end to end against Google. Cloud Storage
+failures are mapped to `HelixError`, including the trap where an `accessToken`
+authenticates the model endpoint but cannot be handed to the Storage client,
+which otherwise surfaces as an opaque ADC error.
+
+### Not implemented
+
+- **Anthropic** — neither dialect nor transport. `dialects.anthropic` does not
+  compile.
+- **Bedrock**, and the `embeddings` / `batches` / `images` / `audio` /
+  `fine-tuning` surfaces.
+- **The Interactions surface on Gemini Enterprise**, which the service does not
+  serve — `GeminiEnterpriseTransport` reports `responseState: false` and refuses
+  those calls with a message pointing at `GeminiTransport`.
+
 ## [0.2.1] — 2026-08-14
 
 ### Fixed
@@ -161,6 +259,9 @@ Stated here because their absence is a compatibility fact, not a roadmap:
   compile.
 - **Vertex AI** — started and reverted. It needs OAuth service-account signing and
   has no Files API, and there is no way to verify either without live credentials.
+  *(Resolved in `0.3.0`, where it ships under the product's current name, Gemini
+  Enterprise: both were verified against a live project, and the signing needed no
+  dependency.)*
 - **Bedrock**, and the `embeddings` / `batches` / `images` / `audio` / `fine-tuning`
   surfaces.
 

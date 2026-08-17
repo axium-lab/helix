@@ -22,8 +22,22 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-/** Packages that must never appear in the emitted types. */
-const FORBIDDEN = ['openai', '@google/genai', '@anthropic-ai/sdk'];
+/**
+ * Packages that must never appear in the emitted types.
+ *
+ * `@google-cloud/storage` is here for a slightly different reason than the rest:
+ * it is a real `optionalDependency`, not a devDependency, and it backs files on
+ * Gemini Enterprise. Optional is the whole point — someone using Helix for OpenAI must not
+ * have to install it — and a type of its leaking into a signature would quietly
+ * make it required. `gemini-enterprise-files.ts` declares local structural types precisely
+ * so that cannot happen.
+ */
+const FORBIDDEN = [
+  'openai',
+  '@google/genai',
+  '@anthropic-ai/sdk',
+  '@google-cloud/storage',
+];
 
 function walk(dir) {
   if (!existsSync(dir)) return [];

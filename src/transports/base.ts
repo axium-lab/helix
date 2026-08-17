@@ -55,8 +55,9 @@ export abstract class HttpTransport implements Transport {
    * Adds whatever this endpoint needs to accept the request: auth, and any
    * mandatory query parameter or header.
    *
-   * Async because some endpoints mint credentials — Vertex exchanges a service
-   * account for an OAuth token, and that is a network round trip of its own.
+   * Async because some endpoints mint credentials — Gemini Enterprise exchanges
+   * a service account for an OAuth token, and that is a network round trip of
+   * its own.
    */
   abstract prepare(req: WireRequest): Promise<WireRequest>;
 

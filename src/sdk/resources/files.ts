@@ -8,8 +8,12 @@
  * - **Gemini** — a Files API with a **fixed 48 h retention**. `purpose` and
  *   `expires_after` are accepted and silently ignored, and uploading takes a
  *   two-step resumable exchange that the transport hides.
- * - **Vertex AI** — no Files API at all; not implemented, and its transport will
- *   report `capabilities.files: false`.
+ * - **Gemini Enterprise** — no Files API at all. Backed by Google Cloud Storage
+ *   when a `bucketUri` is configured, in which case ids are `gs://bucket/object` and
+ *   `purpose` / `expires_after` are ignored; without one, its transport reports
+ *   `capabilities.files: false` and these calls throw. Note that a `gs://` URI
+ *   works as a `file_id` whether or not it came from here, so uploading through
+ *   Helix is a convenience rather than a requirement.
  *
  * `id` is opaque and differs per endpoint (`file-…`, `files/…`, `gs://…`). Never
  * parse it.

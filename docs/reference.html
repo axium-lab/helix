@@ -206,7 +206,7 @@
     <section id="files">
       <h2><code>FileObject</code></h2>
 <pre><code><span class="tok-key">interface</span> <span class="tok-type">FileObject</span> {
-  <span class="tok-com">/** Opaque. `file-…` on OpenAI, `files/…` on Gemini, `gs://…` on Vertex. */</span>
+  <span class="tok-com">/** Opaque. `file-…` on OpenAI, `files/…` on Gemini, `gs://…` on Gemini Enterprise. */</span>
   id: <span class="tok-type">string</span>;
   object: <span class="tok-str">'file'</span>;
   bytes: <span class="tok-type">number</span>;
@@ -226,7 +226,7 @@
         <tbody>
           <tr><td>OpenAI / Azure</td><td><span class="badge ok">✅ real</span></td><td><code>purpose</code> and <code>expires_after</code> honoured</td></tr>
           <tr><td>Gemini</td><td><span class="badge ok">✅ real</span></td><td><strong>fixed 48 h</strong>; <code>purpose</code> and <code>expires_after</code> accepted and ignored</td></tr>
-          <tr><td>Vertex AI</td><td><span class="badge no">❌ none</span></td><td>backed by Google Cloud Storage; a bucket must be configured</td></tr>
+          <tr><td>Gemini Enterprise</td><td><span class="badge no">❌ none</span></td><td>backed by Google Cloud Storage; a bucket must be configured</td></tr>
         </tbody>
       </table>
       <div class="callout warn">
@@ -342,8 +342,8 @@ npm run build         <span class="tok-com"># tsup + the dist guard</span></code
       </div>
       <p><code>llm-mock</code> needs no credentials and costs nothing; it is configured in <code>.env.test</code>, committed on purpose. Real provider keys go in <code>.env.test.local</code>, which is git-ignored.</p>
 
-      <h3>Why <code>old_code/</code> is kept</h3>
-      <p>v0.1 is frozen there with 8 ADRs, as a map of provider quirks paid for against real APIs. Several were carried into this rewrite and re-confirmed against a live server — the hardcoded Azure deployments api-version, Gemini's fixed 48 h retention, Vertex having no Files API, and the eleven error categories with their <code>httpStatus</code> fallbacks.</p>
+      <h3>Why v0.1 is kept</h3>
+      <p>v0.1 is frozen on <code>main</code> with 8 ADRs, as a map of provider quirks paid for against real APIs. Several were carried into this rewrite and re-confirmed against a live server — the hardcoded Azure deployments api-version, Gemini's fixed 48 h retention, Gemini Enterprise having no Files API and being fronted by Cloud Storage, Gemini Enterprise listing publisher models <strong>globally and only on <code>v1beta1</code></strong>, and the eleven error categories with their <code>httpStatus</code> fallbacks.</p>
 <pre><code>git show main:src/internal/providers/azure/azure.models.ts</code></pre>
     </section>
   </main>

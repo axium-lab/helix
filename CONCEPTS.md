@@ -160,9 +160,15 @@ different address**. It speaks the same language as OpenAI but lives at another 
 and authenticates differently — and adding it required **no translation code at
 all**, which is the clearest evidence the split was right.
 
-Four exist today: `OpenAITransport`, `AzureTransport`, `GeminiTransport` and
-`OpenAICompatibleTransport` (Groq, Ollama, OpenRouter, vLLM…). Vertex AI and
-Anthropic are not implemented.
+Five exist today: `OpenAITransport`, `AzureTransport`, `GeminiTransport`,
+`GeminiEnterpriseTransport` and `OpenAICompatibleTransport` (Groq, Ollama, OpenRouter,
+vLLM…). Anthropic is not implemented.
+
+**Gemini Enterprise is the clearest proof of the split, cleaner than Azure.** It answers
+`generateContent` byte-identically to Google AI Studio, so the `gemini` dialect
+reached it with two lines changed — and those two were about *it naming its model
+collection differently*, not about its address. Everything else is
+rewriting paths and minting an OAuth token, which is what a courier is for.
 
 ### The rule has two documented exceptions
 
@@ -176,6 +182,18 @@ Both are transports that must read a body, which the rule forbids:
 
 Both are annotated in the code. **A third would mean the contract should grow
 multi-step operations rather than keep collecting exceptions.**
+
+Gemini Enterprise was the first real test of that warning, and it **passed**: it
+needed no body read at all for generation or models, because the `gemini` dialect
+already puts the model in the path. Where Azure had to reach into `body.model`,
+this one reads nothing.
+
+The one place it does open a body is `files.*`, which Gemini Enterprise does not
+serve at all — those are diverted to Cloud Storage, and the transport both takes the
+upload apart and *synthesises* the response. That last part is genuinely new, and
+it is annotated as such. **If a fourth appears, the contract should grow**: the
+shape it wants is an operation that can express several round trips to a possibly
+different service, which would absorb Gemini's resumable upload and this at once.
 
 ### Its methods
 
@@ -339,7 +357,9 @@ streaming where you ignore the intermediate steps.
 | | Built |
 |---|---|
 | Dialects | `openai` (two surfaces), `gemini` — **no `anthropic`** |
-| Transports | OpenAI, Azure, OpenAI-compatible, Gemini — **no Vertex, no Anthropic** |
+| Transports | OpenAI, Azure, OpenAI-compatible, Gemini, Gemini Enterprise — **no Anthropic** |
 | Operations | generation, streaming, models, files, connection check |
+
+Two dialects, five endpoints. That ratio is the whole argument.
 
 The compatibility tables in [`README.md`](./README.md) have the detail.

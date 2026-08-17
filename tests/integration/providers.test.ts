@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { Helix } from '../../src/sdk/index.js';
-import { OpenAITransport, GeminiTransport } from '../../src/transports/index.js';
+import {
+  OpenAITransport,
+  GeminiTransport,
+  GeminiEnterpriseTransport,
+} from '../../src/transports/index.js';
 import type { HelixRequest } from '../../src/core/index.js';
 
 /**
@@ -20,6 +24,17 @@ import type { HelixRequest } from '../../src/core/index.js';
 
 const OPENAI_KEY = process.env.HELIX_OPENAI_API_KEY ?? '';
 const GEMINI_KEY = process.env.HELIX_GEMINI_API_KEY ?? '';
+const GEMINI_ENTERPRISE_PROJECT = process.env.HELIX_GEMINI_ENTERPRISE_PROJECT ?? '';
+const GEMINI_ENTERPRISE_CREDENTIALS = process.env.HELIX_GEMINI_ENTERPRISE_CREDENTIALS ?? '';
+const GEMINI_ENTERPRISE_LOCATION = process.env.HELIX_GEMINI_ENTERPRISE_LOCATION ?? 'us-central1';
+/**
+ * Overridable, because model availability on Gemini Enterprise is per project **and** per
+ * region — a newer id can be in the public catalogue and still 404 for a given
+ * project, which is an access fact rather than a routing bug.
+ */
+const GEMINI_ENTERPRISE_MODEL = process.env.HELIX_GEMINI_ENTERPRISE_MODEL ?? 'gemini-2.5-flash';
+/** A writable `gs://bucket/prefix`. Gated apart: writing is a separate grant. */
+const GEMINI_ENTERPRISE_BUCKET = process.env.HELIX_GEMINI_ENTERPRISE_BUCKET ?? '';
 
 /**
  * Small, cheap, and enough to prove the request was understood.
@@ -145,6 +160,143 @@ describe.skipIf(GEMINI_KEY === '')('Gemini, live', () => {
   );
 });
 
+/**
+ * Gemini Enterprise, live.
+ *
+ * The only place the real OAuth exchange runs. Everything else about Gemini Enterprise is
+ * covered against llm-mock, which validates a fixed bearer token and therefore
+ * cannot exercise a single line of the JWT flow — so until this block runs, the
+ * service-account path is unverified against Google, and `CHANGELOG.md` says so.
+ *
+ * `HELIX_GEMINI_ENTERPRISE_CREDENTIALS` is the service account JSON, whole, in one variable.
+ */
+describe.skipIf(GEMINI_ENTERPRISE_PROJECT === '' || GEMINI_ENTERPRISE_CREDENTIALS === '')(
+  'Gemini Enterprise, live',
+  () => {
+    const transport = () =>
+      new GeminiEnterpriseTransport({
+        projectId: GEMINI_ENTERPRISE_PROJECT,
+        location: GEMINI_ENTERPRISE_LOCATION,
+        credentials: JSON.parse(GEMINI_ENTERPRISE_CREDENTIALS),
+      });
+
+    it(
+      'exchanges a service account for a token Google accepts',
+      async () => {
+        // The claim the mock cannot settle. A JWT can be well-formed, correctly
+        // signed and still refused for a wrong `aud`, a wrong scope or a skewed
+        // clock — all of which surface here as `invalid_grant` and nowhere else.
+        const res = await new Helix({ transport: transport() }).responses.create({
+          ...PROMPT,
+          model: GEMINI_ENTERPRISE_MODEL,
+        });
+
+        expect(res.status).toBe('completed');
+        expect(res.output_text.length).toBeGreaterThan(0);
+        expect(res.usage.total_tokens).toBeGreaterThan(0);
+      },
+      TIMEOUT_MS,
+    );
+
+    it(
+      'reaches the regional publisher-model URL',
+      async () => {
+        // The second thing only a real service can confirm: that the host, the
+        // project/location prefix and the `publishers/google` segment are all
+        // right. Any one of them wrong is a 404 the mock would never produce.
+        const models = await new Helix({ transport: transport() }).models.list();
+
+        expect(models.length).toBeGreaterThan(0);
+        expect(models.every((m) => !m.id.includes('/'))).toBe(true);
+      },
+      TIMEOUT_MS,
+    );
+
+    it(
+      'streams from a real Gemini Enterprise endpoint',
+      async () => {
+        const events = [];
+        for await (const event of new Helix({
+          transport: transport(),
+        }).responses.stream({ ...PROMPT, model: GEMINI_ENTERPRISE_MODEL })) {
+          events.push(event);
+        }
+
+        const done = events[events.length - 1];
+        expect(done?.type).toBe('response.done');
+        if (done?.type !== 'response.done') return;
+        expect(done.response.output_text.length).toBeGreaterThan(0);
+      },
+      TIMEOUT_MS,
+    );
+
+    it(
+      'reports connectivity',
+      async () => {
+        await expect(
+          new Helix({ transport: transport() }).test.connection(),
+        ).resolves.toBe(true);
+      },
+      TIMEOUT_MS,
+    );
+
+    /**
+     * Files, against real Cloud Storage.
+     *
+     * Gated separately because it needs a bucket the service account can write
+     * to, which is a different grant from calling Gemini Enterprise. The unit tier proves
+     * the wiring against a fake; only this proves the Storage client is
+     * configured correctly and that a `gs://` id round-trips.
+     */
+    describe.skipIf(GEMINI_ENTERPRISE_BUCKET === '')('files on Cloud Storage', () => {
+      const filesHelix = () =>
+        new Helix({
+          transport: new GeminiEnterpriseTransport({
+            projectId: GEMINI_ENTERPRISE_PROJECT,
+            location: GEMINI_ENTERPRISE_LOCATION,
+            credentials: JSON.parse(GEMINI_ENTERPRISE_CREDENTIALS),
+            bucketUri: GEMINI_ENTERPRISE_BUCKET,
+          }),
+        });
+
+      it(
+        'uploads, reads back and deletes a real object',
+        async () => {
+          const helix = filesHelix();
+          expect(helix.capabilities.files).toBe(true);
+
+          const created = await helix.files.create({
+            file: new TextEncoder().encode('helix integration probe'),
+            filename: 'helix-probe.txt',
+            mime_type: 'text/plain',
+          });
+
+          // The id is the gs:// URI, which is what makes it usable as a
+          // `file_id` in a generation request with no further translation.
+          expect(created.id.startsWith('gs://')).toBe(true);
+          expect(created.bytes).toBe(23);
+          expect(created.mime_type).toBe('text/plain');
+
+          try {
+            const fetched = await helix.files.get(created.id);
+            expect(fetched.id).toBe(created.id);
+            expect(fetched.bytes).toBe(23);
+
+            const listed = await helix.files.list();
+            expect(listed.some((f) => f.id === created.id)).toBe(true);
+          } finally {
+            // Always clean up, or a failed assertion leaves litter in a real
+            // bucket that the next run then counts.
+            const deleted = await helix.files.delete(created.id);
+            expect(deleted.deleted).toBe(true);
+          }
+        },
+        TIMEOUT_MS,
+      );
+    });
+  },
+);
+
 describe('integration tier', () => {
   it('reports which providers are configured', () => {
     // Not an assertion, a signal: a fully skipped tier looks identical to a passing
@@ -152,13 +304,15 @@ describe('integration tier', () => {
     const configured = [
       OPENAI_KEY !== '' ? 'openai' : null,
       GEMINI_KEY !== '' ? 'gemini' : null,
+      GEMINI_ENTERPRISE_PROJECT !== '' && GEMINI_ENTERPRISE_CREDENTIALS !== '' ? 'gemini-enterprise' : null,
     ].filter(Boolean);
 
     if (configured.length === 0) {
       console.warn(
         '\n  ⚠ No live provider credentials found; every integration test was ' +
-          'skipped. Set HELIX_OPENAI_API_KEY / HELIX_GEMINI_API_KEY in ' +
-          '.env.test.local to run them.\n',
+          'skipped. Set HELIX_OPENAI_API_KEY / HELIX_GEMINI_API_KEY / ' +
+          'HELIX_GEMINI_ENTERPRISE_PROJECT + HELIX_GEMINI_ENTERPRISE_CREDENTIALS in .env.test.local ' +
+          'to run them.\n',
       );
     }
     expect(configured.length).toBeGreaterThanOrEqual(0);

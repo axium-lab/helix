@@ -177,7 +177,7 @@ export interface EncodedUpload {
  * A `MultipartBody` even though Gemini never receives multipart: it is the
  * package's exchange format for "bytes plus a name", and the transport converts it
  * into whichever protocol the endpoint wants — resumable here, real multipart on
- * OpenAI, and object storage on Vertex when that lands.
+ * OpenAI, and object storage on Gemini Enterprise when that lands.
  */
 export function encodeUploadBody(
   params: FilesCreateParams,

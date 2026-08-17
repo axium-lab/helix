@@ -18,18 +18,29 @@ const entry = [
 ];
 
 /**
- * No `external` list, and that is the point: the package has **zero runtime
- * dependencies**. The provider SDKs are devDependencies pulled in through
- * `import type` only, so `verbatimModuleSyntax` erases them at compile time and
- * nothing of theirs survives into `dist/`.
+ * The one entry that must not be bundled.
  *
- * `scripts/check-dist.mjs` runs after this and fails the build if any of it leaks
- * into the emitted `.d.ts` — which would quietly turn a devDependency into a peer
- * dependency for every consumer.
+ * The package has **no required runtime dependencies**. The provider SDKs are
+ * devDependencies pulled in through `import type` only, so `verbatimModuleSyntax`
+ * erases them and nothing of theirs survives into `dist/`.
+ *
+ * `@google-cloud/storage` is the exception: it is a real `optionalDependency`,
+ * loaded by a dynamic `import()` in `src/transports/gemini-enterprise-files.ts` to back
+ * files on Gemini Enterprise. Left to itself, tsup follows that `import()` and inlines
+ * the whole library — measured at **1.9 MB** in `transports/index.js`, shipped to
+ * every consumer including those who only use OpenAI. Marking it external keeps
+ * the `import()` a runtime lookup, which is what makes "optional" mean anything:
+ * it resolves when installed, and throws a message naming the fix when not.
+ *
+ * `scripts/check-dist.mjs` runs after this and fails the build if it reaches the
+ * emitted `.d.ts` — which would quietly make it required for everyone.
  */
+const external = ['@google-cloud/storage'];
+
 export default defineConfig([
   {
     entry,
+    external,
     format: ['esm'],
     outDir: 'dist/esm',
     dts: true,
@@ -40,6 +51,7 @@ export default defineConfig([
   },
   {
     entry,
+    external,
     format: ['cjs'],
     outDir: 'dist/cjs',
     // Types are emitted once, by the ESM build; both `exports` conditions point at

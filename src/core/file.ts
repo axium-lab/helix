@@ -8,8 +8,8 @@
  * - **OpenAI / Azure** — a real Files API. `purpose` and `expires_after` honoured.
  * - **Gemini** — a Files API with a **fixed 48 h retention**. `purpose` and
  *   `expires_after` are accepted and silently ignored.
- * - **Vertex AI** — *no* Files API at all. Backed by Google Cloud Storage, so ids
- *   are `gs://bucket/object` and a bucket must be configured.
+ * - **Gemini Enterprise** — *no* Files API at all. Backed by Google Cloud
+ *   Storage, so ids are `gs://bucket/object` and a bucket must be configured.
  *
  * Which means `file_id` is an opaque string whose shape depends on the endpoint,
  * and code must never parse it.
@@ -36,7 +36,10 @@ export type HelixFilePurpose =
 export type HelixFileStatus = 'processing' | 'ready' | 'failed';
 
 export interface FileObject {
-  /** Opaque. `file-…` on OpenAI, `files/…` on Gemini, `gs://…` on Vertex. */
+  /**
+   * Opaque. `file-…` on OpenAI, `files/…` on Gemini, `gs://…` on Gemini
+   * Enterprise.
+   */
   id: string;
   object: typeof HelixObject.File;
   bytes: number;
@@ -63,7 +66,7 @@ export interface FilesCreateParams {
   file: Uint8Array | string;
   filename: string;
   mime_type?: string;
-  /** Honoured by OpenAI and Azure; ignored by Gemini, stored by Vertex. */
+  /** Honoured by OpenAI and Azure; ignored by Gemini, stored by Gemini Enterprise. */
   purpose?: HelixFilePurpose;
   /** Honoured by OpenAI only. Gemini's retention is fixed at 48 h. */
   expires_after?: { seconds: number };

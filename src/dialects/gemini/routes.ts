@@ -71,16 +71,34 @@ function normalize(path: string): string {
 }
 
 /**
- * Removes the `models/` prefix from a model id.
+ * Reduces any of Google's three namings of a model to the bare id.
  *
  * Gemini is inconsistent with itself: `models.list` returns
  * `name: "models/gemini-3.6-flash"`, but the generation URI takes the bare id
  * after `/models/`. The IR stores the bare form so `model` is interchangeable
  * with OpenAI's `gpt-4o-mini`, and this dialect re-adds the prefix where the wire
  * wants it.
+ *
+ * Gemini Enterprise adds a third naming for the same thing, and this is where all three
+ * are normalised:
+ *
+ *   models/gemini-3.6-flash
+ *   publishers/google/models/gemini-3.6-flash
+ *   projects/p/locations/us-central1/publishers/google/models/gemini-3.6-flash
+ *
+ * **Any publisher, not just `google`** — Gemini Enterprise's Model Garden serves
+ * `publishers/meta/models/llama-…`, and hardcoding `google` would leave those ids
+ * mangled.
+ *
+ * Anchored regexes rather than "take the last segment": a model id is opaque and
+ * the bare form is what the IR compares on, so trimming by position would corrupt
+ * any id that itself contains a slash.
  */
+const MODEL_PREFIX =
+  /^(?:projects\/[^/]+\/locations\/[^/]+\/)?(?:publishers\/[^/]+\/)?models\//;
+
 export function stripModelPrefix(model: string): string {
-  return model.startsWith('models/') ? model.slice('models/'.length) : model;
+  return model.replace(MODEL_PREFIX, '');
 }
 
 /**
@@ -88,8 +106,9 @@ export function stripModelPrefix(model: string): string {
  * bare segment in the path.
  *
  * Unlike models, the **prefixed form is canonical** and the IR keeps it. A file id
- * is opaque — `file-…` on OpenAI, `files/…` here, `gs://…` on Vertex — so nothing
- * should ever parse it, and normalising it away would only invite that.
+ * is opaque — `file-…` on OpenAI, `files/…` here, `gs://…` on Gemini
+ * Enterprise — so nothing should ever parse it, and normalising it away would
+ * only invite that.
  */
 export function stripFilePrefix(fileId: string): string {
   return fileId.startsWith('files/') ? fileId.slice('files/'.length) : fileId;
