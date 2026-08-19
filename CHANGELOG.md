@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 with pre-1.0 conventions: minor bumps signal BREAKING changes; patch bumps are safe.
 
+## [Unreleased]
+
+### Fixed
+
+- **`GeminiTransport` no longer hijacks a proxied upload.** `send()` took over
+  every path starting with `/upload/` to run the resumable exchange itself, and
+  demanded a `MultipartBody` to do it. That is right for a caller handing over a
+  file as data — the SDK — but wrong for a proxy: a client that already speaks
+  Google's protocol sends its own `X-Goog-Upload-Command: start` with JSON
+  metadata, and got `invalid_request: "A Gemini file upload requires a multipart
+  body."` from a transport that should have forwarded it.
+
+  The interception is now conditional on the body actually being multipart, so a
+  raw envelope passes straight through to `super.send()`. Nothing changes for the
+  SDK, which always builds one.
+
+  Found while mounting the Files API behind Axium's `/gemini` door, where both
+  steps of the upload are forwarded verbatim.
+
 ## [0.3.0] — 2026-08-15
 
 > **On the name.** This endpoint is what Google used to call **Vertex AI**. Google
