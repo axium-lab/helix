@@ -94,7 +94,12 @@ export class GeminiTransport extends HttpTransport {
    * collecting exceptions.**
    */
   override async send(req: WireRequest): Promise<WireResponse> {
-    if (!req.path.startsWith(UPLOAD_PATH_PREFIX)) return super.send(req);
+    // Only when the file arrives as data. A proxy forwards an envelope whose
+    // upload protocol the client already wrote, and redoing the exchange here
+    // would overwrite the client's own `x-goog-upload-*` headers.
+    if (!req.path.startsWith(UPLOAD_PATH_PREFIX) || !isMultipartBody(req.body)) {
+      return super.send(req);
+    }
     return this.resumableUpload(req);
   }
 

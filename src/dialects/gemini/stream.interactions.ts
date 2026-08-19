@@ -41,6 +41,7 @@ import type {
 } from '../../core/index.js';
 import { parseSse } from '../../transports/sse.js';
 import { PROVIDER } from './shared.js';
+import { decodeInteractionUsage } from './usage.js';
 
 /** Only one output item on this surface: there is no `candidateCount`. */
 const OUTPUT_INDEX = 0;
@@ -153,7 +154,7 @@ export async function* decodeInteractionsStream(
     if (eventType === 'step.stop') {
       // `step_usage` is this step's share; `usage` is the running total. Only the
       // total maps to the IR, which has no per-block accounting.
-      const stepTotal = usageFrom({ total_usage: event.usage });
+      const stepTotal = decodeInteractionUsage(event.usage);
       if (stepTotal) lastUsage = stepTotal;
       yield* closeBlock(num(event.index));
       continue;
@@ -163,7 +164,7 @@ export async function* decodeInteractionsStream(
       const interaction = record(event.interaction);
       lastStatus = str(interaction?.status) || lastStatus;
 
-      const bodyUsage = decodeUsage(interaction?.usage);
+      const bodyUsage = decodeInteractionUsage(interaction?.usage);
       if (bodyUsage) lastUsage = bodyUsage;
 
       // Close anything still open before reporting why it stopped, so buffered
@@ -314,27 +315,10 @@ function categoryFor(code: string): HelixErrorCategory {
   }
 }
 
+/** The running total an event carries in its metadata, when it carries one. */
 function usageFrom(metadata: unknown): HelixUsage | undefined {
   const meta = record(metadata);
-  return meta ? decodeUsage(meta.total_usage) : undefined;
-}
-
-function decodeUsage(usage: unknown): HelixUsage | undefined {
-  const u = record(usage);
-  if (!u) return undefined;
-
-  const out: HelixUsage = {
-    input_tokens: num(u.total_input_tokens),
-    output_tokens: num(u.total_output_tokens),
-    total_tokens: num(u.total_tokens),
-  };
-  if (typeof u.total_cached_tokens === 'number') {
-    out.input_tokens_details = { cached_tokens: u.total_cached_tokens };
-  }
-  if (typeof u.total_thought_tokens === 'number') {
-    out.output_tokens_details = { reasoning_tokens: u.total_thought_tokens };
-  }
-  return out;
+  return meta ? decodeInteractionUsage(meta.total_usage) : undefined;
 }
 
 function toEpochSeconds(value: unknown): number | null {

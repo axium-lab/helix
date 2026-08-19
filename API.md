@@ -307,6 +307,32 @@ Real cases this reports rather than swallowing: `top_k` going to OpenAI,
 JSON Schema keys Gemini rejects — including `additionalProperties`, which OpenAI's
 own structured-output documentation recommends.
 
+### Usage mappers
+
+```ts
+function decodeGenerateUsage(raw: unknown): HelixUsage | undefined;     // usageMetadata
+function decodeInteractionUsage(raw: unknown): HelixUsage | undefined;  // total_* names
+function decodeChatUsage(raw: unknown): HelixUsage | undefined;         // prompt/completion
+function decodeResponsesUsage(raw: unknown): HelixUsage | undefined;    // already IR names
+```
+
+Vocabulary translation on its own, for a caller that has the provider's usage
+object but no `DecodedRequest` — a proxy forwarding a stream verbatim never builds
+one, so `decodeResponse` is out of reach, and `decodeRequest` throws on requests it
+is otherwise forwarding fine. Pass whatever the provider wrote: the last SSE frame's
+`usageMetadata`, the `interaction.completed` event's `usage`, or `body.usageMetadata`
+/ `body.usage` at the root.
+
+`undefined` means **no usage object was reported**, which is not the same as zero: a
+stream the client cut before the usage frame must not be billed as a free call. An
+object that reports nothing still decodes to `{0,0,0}`. Use `emptyUsage()` to
+collapse the two when a required `HelixUsage` is what you need.
+
+One function per *surface* rather than a method on `Dialect`: a new method would
+break every third-party dialect, and `Dialect` is per dialect while these
+vocabularies are per surface — `gemini.generate` and `gemini.interactions` do not
+share one.
+
 ---
 
 ## 4. Core
@@ -427,6 +453,33 @@ interface HelixResponse {
 `tool_calls` while Gemini reports the identical event as `STOP`, and `/v1/responses`
 sends no finish reason at all.
 
+```ts
+interface HelixUsage {
+  input_tokens: number;                  // required, default 0: providers omit rather than send 0
+  output_tokens: number;
+  total_tokens: number;
+  input_tokens_details?: {
+    cached_tokens?: number;
+    tool_use_tokens?: number;            // gemini only; OpenAI reports no equivalent
+    audio_tokens?: number;
+  };
+  output_tokens_details?: {
+    reasoning_tokens?: number;
+    audio_tokens?: number;
+  };
+}
+```
+
+`tool_use_tokens` sits under the input details because Google counts it as input —
+"tokens in the results from tool executions, which are provided back to the model as
+input" — and it is here at all because on `generateContent` the total is the sum of
+prompt, candidates, tool-use **and** thoughts, so without it the difference between
+`input_tokens + output_tokens` and `total_tokens` has no name.
+
+The per-modality breakdown arrays are **not** modelled — `promptTokensDetails` and
+friends on `generateContent`, `input_tokens_by_modality` and friends on Interactions.
+They are one provider's shape and stay reachable through `metadata.raw`.
+
 ### Events
 
 ```ts
@@ -454,11 +507,22 @@ may already have rendered half an answer, and throwing would discard that contex
 
 ---
 
-## 6. Exported types
+## 6. Exported surface
 
 ```ts
+// values — classes and functions, not types
+Helix, Responses, Files, Models, Test
+HttpTransport, OpenAITransport, OpenAICompatibleTransport
+GeminiTransport, GeminiEnterpriseTransport, AzureTransport, transports, GoogleAuth
+dialects, openaiDialect, geminiDialect
+decodeGenerateUsage, decodeInteractionUsage, decodeChatUsage, decodeResponsesUsage
+ResponseAccumulator, eventsToResponse, emptyUsage
+HelixError, isHelixError, defaultStatusFor, expectOperation
+HelixObject, FULL_CAPABILITIES, normalizeHeaders, isMultipartBody
+parseSse, formatSse, resolveUrl, DEFAULT_TIMEOUT_MS
+
 // entry and configuration
-Helix, HelixConfig, Capabilities, Dialect, DialectName, Transport
+HelixConfig, Capabilities, Dialect, DialectName, Transport
 
 // wire
 WireRequest, WireResponse, HttpMethod, MultipartBody, MultipartPart
@@ -518,6 +582,15 @@ Streaming is the same shape:
 ```ts
 const events   = dialects.gemini.decodeStream(transport.sendStream(wire), decoded);
 const outbound = dialects.openai.encodeStream(events, decoded);   // SSE bytes
+```
+
+When the response is **not** translated — the proxy pipes the provider's bytes
+straight through — the IR is never built, so accounting goes through the usage
+mappers instead:
+
+```ts
+const usage = decodeInteractionUsage(lastEvent.interaction?.usage);  // HelixUsage | undefined
+if (usage) log(usage);                                               // undefined: nothing reported
 ```
 
 ---

@@ -134,11 +134,27 @@ export type HelixFinishReason =
  * All three counts are required and default to `0`, because providers omit
  * fields rather than sending zeros — Gemini's refusal fixture has no
  * `candidatesTokenCount` at all, since nothing was generated. Making them
- * optional would push that `?? 0` onto every consumer.
+ * optional would push that `?? 0` onto every consumer. `emptyUsage()` in
+ * `usage.ts` builds that zero value for the decoders that need one.
  *
- * Gemini's per-modality breakdown arrays (`promptTokensDetails`) have no home
- * here by choice: they are one provider's shape, and they remain available in
- * `metadata.raw`.
+ * `tool_use_tokens` is the one provider field that earned a home here instead of
+ * being left to `metadata.raw`. It is a plain scalar rather than one provider's
+ * shape; both Gemini surfaces report it (`toolUsePromptTokenCount` on
+ * `generateContent`, `total_tool_use_tokens` on Interactions); and it sits under
+ * `input_tokens_details` because Google counts it as input — "the number of
+ * tokens in the results from tool executions, which are provided back to the
+ * model as input". Without it the spend cannot be attributed: on
+ * `generateContent` the documented `totalTokenCount` is the sum of prompt,
+ * candidates, tool-use **and** thoughts, so `input_tokens + output_tokens` does
+ * not reconcile with `total_tokens` and the difference has no name. OpenAI
+ * exposes no equivalent, so the gemini → openai direction drops it.
+ *
+ * The per-modality breakdown arrays have no home here **by choice**: they are one
+ * provider's shape, and they remain available in `metadata.raw`. That is
+ * `promptTokensDetails`, `candidatesTokensDetails` and
+ * `toolUsePromptTokensDetails` on `generateContent`, and
+ * `input_tokens_by_modality`, `output_tokens_by_modality`,
+ * `tool_use_tokens_by_modality` and `cached_tokens_by_modality` on Interactions.
  */
 export interface HelixUsage {
   input_tokens: number;
@@ -146,6 +162,7 @@ export interface HelixUsage {
   total_tokens: number;
   input_tokens_details?: {
     cached_tokens?: number;
+    tool_use_tokens?: number;
     audio_tokens?: number;
   };
   output_tokens_details?: {

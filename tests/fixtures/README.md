@@ -82,8 +82,15 @@ naive design breaks.
    return a whole `WireRequest`, not just a body.
 8. **Usage fields differ in name and in shape.** `prompt_tokens` /
    `completion_tokens` / `total_tokens` vs `promptTokenCount` /
-   `candidatesTokenCount` / `totalTokenCount`, plus Gemini's per-modality
-   breakdown arrays.
+   `candidatesTokenCount` / `totalTokenCount` — and a third vocabulary on
+   Interactions, `total_input_tokens` / `total_output_tokens` / `total_tokens`.
+   Plus the per-modality breakdown arrays, which the IR does not model. The four
+   translations live in `src/dialects/*/usage.ts` and are exported, because a
+   proxy that forwards a stream verbatim needs the vocabulary without the IR round
+   trip; `tests/unit/dialects/usage.test.ts` is the table that keeps them agreeing.
+   Note `total_tool_use_tokens` / `toolUsePromptTokenCount`: Google counts it as
+   input, and on `generateContent` it is an addend of the total rather than a slice
+   of the prompt count.
 
 Also worth noting: truncation is `"length"` on OpenAI and `"MAX_TOKENS"` on Gemini,
 and Gemini's refusal fixture has a candidate with **no `content` key whatsoever** —

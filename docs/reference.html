@@ -153,7 +153,7 @@
         <tbody>
           <tr><td><code>HelixFinishReason</code></td><td><code>'end_turn'</code> · <code>'max_tokens'</code> · <code>'stop_sequence'</code> · <code>'tool_use'</code> · <code>'content_filter'</code> · <code>'refusal'</code> · <code>'error'</code></td></tr>
           <tr><td><code>HelixResponseStatus</code></td><td><code>'completed'</code> · <code>'incomplete'</code> · <code>'in_progress'</code> · <code>'failed'</code> — <code>queued</code> collapses into <code>in_progress</code>, <code>cancelled</code> into <code>failed</code></td></tr>
-          <tr><td><code>HelixUsage</code></td><td><code>{ input_tokens; output_tokens; total_tokens }</code> — all required, defaulting to <code>0</code></td></tr>
+          <tr><td><code>HelixUsage</code></td><td><code>{ input_tokens; output_tokens; total_tokens }</code> — all required, defaulting to <code>0</code>. Optional <code>input_tokens_details</code> (<code>cached_tokens</code>, <code>tool_use_tokens</code>, <code>audio_tokens</code>) and <code>output_tokens_details</code> (<code>reasoning_tokens</code>, <code>audio_tokens</code>). The per-modality breakdown arrays are not modelled and stay in <code>metadata.raw</code>.</td></tr>
           <tr><td><code>OutputItem</code></td><td><code>OutputMessage</code>. A union of one, kept as a union so adding kinds later is not a shape change.</td></tr>
         </tbody>
       </table>
@@ -294,6 +294,10 @@ HelixResponseFormat, HelixRole
 HelixResponse, HelixResponseMetadata, OutputItem, OutputMessage
 OutputContentPart, OutputText, OutputRefusal, OutputToolCall, OutputReasoning
 HelixUsage, HelixResponseStatus, HelixFinishReason
+
+<span class="tok-com">// usage mappers — provider vocabulary → HelixUsage, without the IR round trip</span>
+decodeGenerateUsage, decodeInteractionUsage, decodeChatUsage, decodeResponsesUsage
+emptyUsage
 
 <span class="tok-com">// streaming</span>
 HelixEvent, HelixEventType, HelixDelta, ResponseStartEvent, ContentStartEvent

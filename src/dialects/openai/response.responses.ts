@@ -12,7 +12,7 @@
  * why the IR keeps `finish_reason` explicit rather than trusting any provider.
  */
 
-import { HelixObject } from '../../core/index.js';
+import { HelixObject, emptyUsage } from '../../core/index.js';
 import type {
   HelixFinishReason,
   HelixResponse,
@@ -25,6 +25,7 @@ import type {
   WireResponse,
 } from '../../core/index.js';
 import { PROVIDER, parseMaybeJson } from './shared.js';
+import { decodeResponsesUsage } from './usage.js';
 
 /* ────────────────────────────── decode ────────────────────────────── */
 
@@ -61,7 +62,7 @@ export function decodeResponsesResponse(res: WireResponse): HelixResponse {
     model: typeof body.model === 'string' ? body.model : '',
     output,
     output_text: flattenOutputText(output),
-    usage: decodeUsage(body.usage),
+    usage: decodeResponsesUsage(body.usage) ?? emptyUsage(),
     metadata: { provider: PROVIDER, raw: res.body },
   };
 }
@@ -223,33 +224,6 @@ function toFinishReason(
   }
 
   return 'end_turn';
-}
-
-/** Field names already match the IR here — asymmetry 8 does not apply. */
-function decodeUsage(usage: unknown): HelixUsage {
-  const empty: HelixUsage = {
-    input_tokens: 0,
-    output_tokens: 0,
-    total_tokens: 0,
-  };
-  if (typeof usage !== 'object' || usage === null) return empty;
-
-  const u = usage as Record<string, unknown>;
-  const out: HelixUsage = {
-    input_tokens: typeof u.input_tokens === 'number' ? u.input_tokens : 0,
-    output_tokens: typeof u.output_tokens === 'number' ? u.output_tokens : 0,
-    total_tokens: typeof u.total_tokens === 'number' ? u.total_tokens : 0,
-  };
-
-  const inDetails = u.input_tokens_details as Record<string, unknown> | undefined;
-  if (typeof inDetails?.cached_tokens === 'number') {
-    out.input_tokens_details = { cached_tokens: inDetails.cached_tokens };
-  }
-  const outDetails = u.output_tokens_details as Record<string, unknown> | undefined;
-  if (typeof outDetails?.reasoning_tokens === 'number') {
-    out.output_tokens_details = { reasoning_tokens: outDetails.reasoning_tokens };
-  }
-  return out;
 }
 
 function flattenOutputText(output: OutputItem[]): string {

@@ -24,11 +24,11 @@ import type {
   DecodedRequest,
   HelixEvent,
   HelixFinishReason,
-  HelixUsage,
   OutputContentPart,
 } from '../../core/index.js';
 import { parseSse } from '../../transports/sse.js';
 import { PROVIDER } from './shared.js';
+import { decodeGenerateUsage } from './usage.js';
 
 type BlockKind = 'text' | 'reasoning' | 'tool_call';
 
@@ -203,19 +203,22 @@ export async function* decodeGenerateStream(
             item.content.some((p) => p.type === 'tool_call'),
           );
 
+        const usage = decodeGenerateUsage(body.usageMetadata);
         yield* emit({
           type: 'response.delta',
           finish_reason: toFinishReason(candidate.finishReason, hasToolCall),
-          ...(body.usageMetadata !== undefined && {
-            usage: decodeUsage(body.usageMetadata),
-          }),
+          // Spread rather than assigned: `usage` is optional on the event, and
+          // `exactOptionalPropertyTypes` makes "absent" and "present and
+          // undefined" different things.
+          ...(usage !== undefined && { usage }),
         });
       }
     }
 
     // Usage can arrive in a frame with no finish reason on some models.
+    const trailingUsage = decodeGenerateUsage(body.usageMetadata);
     if (
-      body.usageMetadata !== undefined &&
+      trailingUsage !== undefined &&
       !candidates.some(
         (c) =>
           typeof c === 'object' &&
@@ -225,7 +228,7 @@ export async function* decodeGenerateStream(
     ) {
       yield* emit({
         type: 'response.delta',
-        usage: decodeUsage(body.usageMetadata),
+        usage: trailingUsage,
       });
     }
   }
@@ -261,22 +264,6 @@ function toFinishReason(
     default:
       return 'end_turn';
   }
-}
-
-function decodeUsage(usage: unknown): HelixUsage {
-  const u = (usage ?? {}) as Record<string, unknown>;
-  const out: HelixUsage = {
-    input_tokens: num(u.promptTokenCount),
-    output_tokens: num(u.candidatesTokenCount),
-    total_tokens: num(u.totalTokenCount),
-  };
-  if (typeof u.cachedContentTokenCount === 'number') {
-    out.input_tokens_details = { cached_tokens: u.cachedContentTokenCount };
-  }
-  if (typeof u.thoughtsTokenCount === 'number') {
-    out.output_tokens_details = { reasoning_tokens: u.thoughtsTokenCount };
-  }
-  return out;
 }
 
 function safeParse(data: string): Record<string, unknown> | null {

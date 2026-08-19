@@ -28,6 +28,7 @@ import type {
 import { parseSse } from '../../transports/sse.js';
 import { decodeResponsesResponse } from './response.responses.js';
 import { PROVIDER } from './shared.js';
+import { decodeChatUsage } from './usage.js';
 
 /** OpenAI's terminator on the chat surface. Not part of SSE. */
 const DONE = '[DONE]';
@@ -91,16 +92,9 @@ export async function* decodeChatStream(
 
     // A usage-only chunk arrives last when `stream_options.include_usage` was set,
     // with an empty `choices` array.
-    const usage = chunk.usage as Record<string, unknown> | undefined;
+    const usage = decodeChatUsage(chunk.usage);
     if (usage) {
-      yield* emit({
-        type: 'response.delta',
-        usage: {
-          input_tokens: num(usage.prompt_tokens),
-          output_tokens: num(usage.completion_tokens),
-          total_tokens: num(usage.total_tokens),
-        },
-      });
+      yield* emit({ type: 'response.delta', usage });
     }
 
     const choices = Array.isArray(chunk.choices) ? chunk.choices : [];

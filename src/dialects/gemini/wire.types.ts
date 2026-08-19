@@ -72,6 +72,12 @@ export interface GenerateContentResponseBody {
     totalTokenCount?: number;
     cachedContentTokenCount?: number;
     thoughtsTokenCount?: number;
+    // An addend of `totalTokenCount` alongside prompt, candidates and thoughts —
+    // not a slice of `promptTokenCount`. Google counts it as input: "tokens in the
+    // results from tool executions, which are provided back to the model as
+    // input". `toolUsePromptTokensDetails` stays out, with the other per-modality
+    // arrays.
+    toolUsePromptTokenCount?: number;
     promptTokensDetails?: { modality?: string; tokenCount?: number }[];
     candidatesTokensDetails?: { modality?: string; tokenCount?: number }[];
   };

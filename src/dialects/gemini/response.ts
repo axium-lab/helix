@@ -14,7 +14,7 @@
  *   fields rather than sending zeros.
  */
 
-import { HelixObject } from '../../core/index.js';
+import { HelixObject, emptyUsage } from '../../core/index.js';
 import type {
   HelixFinishReason,
   HelixResponse,
@@ -26,6 +26,7 @@ import type {
   WireResponse,
 } from '../../core/index.js';
 import { PROVIDER } from './shared.js';
+import { decodeGenerateUsage } from './usage.js';
 
 /* ────────────────────────────── decode ────────────────────────────── */
 
@@ -94,7 +95,7 @@ export function decodeGenerateResponse(
       typeof body.modelVersion === 'string' ? body.modelVersion : requestedModel,
     output,
     output_text: flattenOutputText(output),
-    usage: decodeUsage(body.usageMetadata),
+    usage: decodeGenerateUsage(body.usageMetadata) ?? emptyUsage(),
     metadata: { provider: PROVIDER, raw: res.body },
   };
 }
@@ -208,35 +209,6 @@ function toFinishReason(
     default:
       return 'end_turn';
   }
-}
-
-function decodeUsage(usage: unknown): HelixUsage {
-  const empty: HelixUsage = {
-    input_tokens: 0,
-    output_tokens: 0,
-    total_tokens: 0,
-  };
-  if (typeof usage !== 'object' || usage === null) return empty;
-
-  const u = usage as Record<string, unknown>;
-  const out: HelixUsage = {
-    input_tokens:
-      typeof u.promptTokenCount === 'number' ? u.promptTokenCount : 0,
-    // Absent entirely on a safety block, since nothing was generated. This is
-    // why the IR makes the counts required with a 0 default.
-    output_tokens:
-      typeof u.candidatesTokenCount === 'number' ? u.candidatesTokenCount : 0,
-    total_tokens: typeof u.totalTokenCount === 'number' ? u.totalTokenCount : 0,
-  };
-
-  if (typeof u.cachedContentTokenCount === 'number') {
-    out.input_tokens_details = { cached_tokens: u.cachedContentTokenCount };
-  }
-  if (typeof u.thoughtsTokenCount === 'number') {
-    out.output_tokens_details = { reasoning_tokens: u.thoughtsTokenCount };
-  }
-
-  return out;
 }
 
 function flattenOutputText(output: OutputItem[]): string {
@@ -354,6 +326,9 @@ function encodeUsage(usage: HelixUsage): Record<string, unknown> {
   };
   if (usage.input_tokens_details?.cached_tokens !== undefined) {
     out.cachedContentTokenCount = usage.input_tokens_details.cached_tokens;
+  }
+  if (usage.input_tokens_details?.tool_use_tokens !== undefined) {
+    out.toolUsePromptTokenCount = usage.input_tokens_details.tool_use_tokens;
   }
   if (usage.output_tokens_details?.reasoning_tokens !== undefined) {
     out.thoughtsTokenCount = usage.output_tokens_details.reasoning_tokens;

@@ -60,6 +60,22 @@ describe('resolveUrl — the version duplication problem', () => {
     );
   });
 
+  it('keeps /upload before the version, which is where Gemini puts it', () => {
+    // The case that made this matter: dropping the path's leading segment gave
+    // …/v1beta/upload/v1beta/files, and Google answers 404 to it.
+    expect(
+      resolveUrl(
+        'https://generativelanguage.googleapis.com/v1beta',
+        '/upload/v1beta/files',
+      ),
+    ).toBe('https://generativelanguage.googleapis.com/upload/v1beta/files');
+
+    // And unversioned bases were never affected.
+    expect(
+      resolveUrl('https://api.llm-mock.dev/gemini', '/upload/v1beta/files'),
+    ).toBe('https://api.llm-mock.dev/gemini/upload/v1beta/files');
+  });
+
   it('does not deduplicate a different version', () => {
     // /v1 base with a /v1beta path is not a duplicate — it is a mismatch, and
     // silently merging them would hide a real configuration error.
