@@ -8,7 +8,84 @@ with pre-1.0 conventions: minor bumps signal BREAKING changes; patch bumps are s
 
 ## [Unreleased]
 
+## [0.3.1] — 2026-08-19
+
+### Added
+
+- **The usage mappers are public**, one per surface:
+  `decodeGenerateUsage`, `decodeInteractionUsage`, `decodeChatUsage` and
+  `decodeResponsesUsage`, exported from the root and from
+  `@axium-lab/helix/dialects`. Each takes the provider's usage object as `unknown`
+  and returns `HelixUsage | undefined` — vocabulary translation, nothing else.
+
+  A proxy that forwards a provider's stream **verbatim** never builds a
+  `DecodedRequest`, so it cannot reach this translation through `decodeResponse`,
+  and going through `decodeRequest` to get one is worse than not trying: it throws
+  on requests the proxy is forwarding fine — an interaction launched with `agent`
+  instead of `model` — and a `catch` around the accounting then loses the whole
+  request's spend. The consequence was one endpoint reporting the same spend in
+  three vocabularies depending on the verb: `{input_tokens, output_tokens,
+  total_tokens}` without a stream, `{promptTokenCount, candidatesTokenCount,
+  totalTokenCount}` streaming `gemini.generate`, and `{total_tokens,
+  total_input_tokens, …}` streaming `gemini.interactions`.
+
+  `undefined` means **no usage object was reported**, deliberately distinct from
+  zero: a stream the client cut before the usage frame must not be logged as
+  `{0,0,0}`, which is indistinguishable from a free call. An object that reports
+  nothing still decodes to `{0,0,0}`.
+
+  Free functions rather than a method on `Dialect`. A new method would break every
+  third-party dialect, which `WireSurface`'s open arm invites — but the stronger
+  reason is that `Dialect` is per *dialect* while these vocabularies are per
+  *surface*: one method could not tell `gemini.generate` from `gemini.interactions`
+  without a discriminator the caller has already resolved.
+
+  This also collapses a duplication the library carried regardless. The same
+  translation existed **seven times, all private**, and the signatures had already
+  drifted: `stream.interactions.ts` returned `HelixUsage | undefined` while the
+  other six returned zeros. They are now four functions in
+  `src/dialects/gemini/usage.ts` and `src/dialects/openai/usage.ts`, with
+  `tests/unit/dialects/usage.test.ts` as the table that keeps them agreeing.
+
+  Requested by Axium while mounting streaming behind its `/gemini` door, where the
+  response is not translated as a matter of product design.
+
+- **`HelixUsage.input_tokens_details.tool_use_tokens`**, and `emptyUsage()`.
+
+  Gemini reports tool-use tokens on both surfaces — `toolUsePromptTokenCount` on
+  `generateContent`, `total_tool_use_tokens` on Interactions — and all four
+  decoders used to drop the count, so nothing in the IR could attribute that
+  spend. It sits under the **input** details because that is how Google counts it:
+  "the number of tokens in the results from tool executions, which are provided
+  back to the model as input". It earns a place in the IR, where the per-modality
+  arrays did not, because `generateContent`'s documented `totalTokenCount` is the
+  sum of prompt, candidates, tool-use **and** thoughts — so without it the gap
+  between `input_tokens + output_tokens` and `total_tokens` has no name. On
+  Interactions the count is already inside the total rather than added to it.
+
+  The three Gemini `encodeUsage` functions emit it again on the way out, so a
+  round trip preserves it. OpenAI reports no equivalent on either surface, so the
+  gemini → openai direction drops it — recorded as `Dropped` in
+  `docs/mapping.html`.
+
+  `emptyUsage()` builds the zero `HelixUsage` that the required field needs; it is
+  a factory rather than a shared constant because the decoders build their result
+  by mutation.
+
 ### Fixed
+
+- **A chat stream no longer loses `cached_tokens` and `reasoning_tokens`.** The
+  usage-only chunk that arrives when `stream_options.include_usage` was set was
+  mapped inline in `openai/stream.ts`, copying the three totals and nothing else,
+  while the non-streaming decoder in the same dialect read
+  `prompt_tokens_details` and `completion_tokens_details` too. Same provider, same
+  fields on the wire, two different IRs depending on whether you streamed. It now
+  goes through `decodeChatUsage` like everything else. The bytes Helix writes do
+  not change — the stream encoder still omits the details — only the IR the SDK
+  and the accumulator see.
+
+  Found while deduplicating the usage mappers; nothing reported it, which is the
+  point of removing the seventh copy.
 
 - **`GeminiTransport` no longer hijacks a proxied upload.** `send()` took over
   every path starting with `/upload/` to run the resumable exchange itself, and
@@ -24,6 +101,20 @@ with pre-1.0 conventions: minor bumps signal BREAKING changes; patch bumps are s
 
   Found while mounting the Files API behind Axium's `/gemini` door, where both
   steps of the upload are forwarded verbatim.
+
+### Known limitations
+
+- **The three streaming `encodeUsage` paths still drop the detail buckets.**
+  `gemini/stream.encode.ts` and `openai/stream.encode.ts` write only the three
+  totals, and `gemini/stream.encode.interactions.ts` is still a literal copy of
+  the encoder in `response.interactions.ts`. Left alone on purpose: unifying them
+  changes bytes that clients already receive, so it wants its own change rather
+  than riding along with a decode-side deduplication.
+
+- **`ResponseAccumulator` replaces usage rather than merging it.** `usage` on a
+  `response.delta` overwrites what came before, so a count arriving on any delta
+  but the last one is lost. Fine for every provider we have seen, which sends the
+  whole object in one frame, but it is an assumption and not a guarantee.
 
 ## [0.3.0] — 2026-08-15
 

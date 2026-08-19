@@ -65,7 +65,7 @@ describe('interactions response — decode', () => {
       input_tokens: 78,
       output_tokens: 19,
       total_tokens: 97,
-      input_tokens_details: { cached_tokens: 0 },
+      input_tokens_details: { cached_tokens: 0, tool_use_tokens: 24 },
       output_tokens_details: { reasoning_tokens: 12 },
     });
   });
@@ -240,6 +240,7 @@ describe('interactions response — encode', () => {
       total_output_tokens: 19,
       total_tokens: 97,
       total_cached_tokens: 0,
+      total_tool_use_tokens: 24,
       total_thought_tokens: 12,
     });
   });

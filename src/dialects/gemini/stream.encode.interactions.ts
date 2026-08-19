@@ -291,6 +291,9 @@ function encodeUsage(usage: HelixUsage): Record<string, unknown> {
   if (usage.input_tokens_details?.cached_tokens !== undefined) {
     out.total_cached_tokens = usage.input_tokens_details.cached_tokens;
   }
+  if (usage.input_tokens_details?.tool_use_tokens !== undefined) {
+    out.total_tool_use_tokens = usage.input_tokens_details.tool_use_tokens;
+  }
   if (usage.output_tokens_details?.reasoning_tokens !== undefined) {
     out.total_thought_tokens = usage.output_tokens_details.reasoning_tokens;
   }

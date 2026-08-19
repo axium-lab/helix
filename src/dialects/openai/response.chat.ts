@@ -12,7 +12,7 @@
  *   `input_tokens` / `output_tokens`.
  */
 
-import { HelixObject } from '../../core/index.js';
+import { HelixObject, emptyUsage } from '../../core/index.js';
 import type {
   HelixFinishReason,
   HelixResponse,
@@ -24,6 +24,7 @@ import type {
   WireResponse,
 } from '../../core/index.js';
 import { PROVIDER, parseMaybeJson } from './shared.js';
+import { decodeChatUsage } from './usage.js';
 
 /* ────────────────────────────── decode ────────────────────────────── */
 
@@ -75,7 +76,7 @@ export function decodeChatResponse(res: WireResponse): HelixResponse {
     model: typeof body.model === 'string' ? body.model : '',
     output,
     output_text: flattenOutputText(output),
-    usage: decodeUsage(body.usage),
+    usage: decodeChatUsage(body.usage) ?? emptyUsage(),
     metadata: { provider: PROVIDER, raw: res.body },
   };
 }
@@ -154,36 +155,6 @@ function toFinishReason(
     default:
       return 'end_turn';
   }
-}
-
-function decodeUsage(usage: unknown): HelixUsage {
-  const empty: HelixUsage = {
-    input_tokens: 0,
-    output_tokens: 0,
-    total_tokens: 0,
-  };
-  if (typeof usage !== 'object' || usage === null) return empty;
-
-  const u = usage as Record<string, unknown>;
-  const out: HelixUsage = {
-    input_tokens: typeof u.prompt_tokens === 'number' ? u.prompt_tokens : 0,
-    output_tokens:
-      typeof u.completion_tokens === 'number' ? u.completion_tokens : 0,
-    total_tokens: typeof u.total_tokens === 'number' ? u.total_tokens : 0,
-  };
-
-  const inDetails = u.prompt_tokens_details as Record<string, unknown> | undefined;
-  if (typeof inDetails?.cached_tokens === 'number') {
-    out.input_tokens_details = { cached_tokens: inDetails.cached_tokens };
-  }
-  const outDetails = u.completion_tokens_details as
-    | Record<string, unknown>
-    | undefined;
-  if (typeof outDetails?.reasoning_tokens === 'number') {
-    out.output_tokens_details = { reasoning_tokens: outDetails.reasoning_tokens };
-  }
-
-  return out;
 }
 
 function flattenOutputText(output: OutputItem[]): string {

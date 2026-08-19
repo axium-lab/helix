@@ -1,8 +1,9 @@
 /**
  * The common language — the IR.
  *
- * Data shapes only, with one exception (`normalizeHeaders`, which enforces the
- * header contract declared in `wire.ts`). Nothing here knows about URLs,
+ * Data shapes only, with two exceptions: `normalizeHeaders`, which enforces the
+ * header contract declared in `wire.ts`, and `emptyUsage`, which builds the zero
+ * value the required `HelixUsage` needs. Nothing here knows about URLs,
  * credentials or any specific provider.
  *
  * These types are the irreversible decision of the project: every dialect and
@@ -64,6 +65,8 @@ export type {
   DecodedResponse,
   HelixOperationName,
 } from './operation.js';
+
+export { emptyUsage } from './usage.js';
 
 export type {
   HelixResponse,

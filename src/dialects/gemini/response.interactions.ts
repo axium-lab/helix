@@ -21,7 +21,7 @@
  * comes from the steps.
  */
 
-import { HelixObject } from '../../core/index.js';
+import { HelixObject, emptyUsage } from '../../core/index.js';
 import type {
   HelixFinishReason,
   HelixResponse,
@@ -32,6 +32,7 @@ import type {
   WireResponse,
 } from '../../core/index.js';
 import { PROVIDER } from './shared.js';
+import { decodeInteractionUsage } from './usage.js';
 
 /* ────────────────────────────── decode ────────────────────────────── */
 
@@ -75,7 +76,7 @@ export function decodeInteractionsResponse(
     model: typeof body.model === 'string' ? body.model : requestedModel,
     output,
     output_text: flattenOutputText(content),
-    usage: decodeUsage(body.usage),
+    usage: decodeInteractionUsage(body.usage) ?? emptyUsage(),
     metadata: { provider: PROVIDER, raw: res.body },
   };
 }
@@ -207,39 +208,6 @@ function toFinishReason(
   }
 }
 
-/**
- * Interactions counts with explicit totals rather than
- * `promptTokenCount`/`candidatesTokenCount`, and adds a per-modality breakdown
- * that has no home in the IR — it stays reachable through `metadata.raw`, the
- * same decision `response.ts` documents for `promptTokensDetails`.
- */
-function decodeUsage(usage: unknown): HelixUsage {
-  const empty: HelixUsage = {
-    input_tokens: 0,
-    output_tokens: 0,
-    total_tokens: 0,
-  };
-  if (typeof usage !== 'object' || usage === null) return empty;
-
-  const u = usage as Record<string, unknown>;
-  const out: HelixUsage = {
-    input_tokens:
-      typeof u.total_input_tokens === 'number' ? u.total_input_tokens : 0,
-    output_tokens:
-      typeof u.total_output_tokens === 'number' ? u.total_output_tokens : 0,
-    total_tokens: typeof u.total_tokens === 'number' ? u.total_tokens : 0,
-  };
-
-  if (typeof u.total_cached_tokens === 'number') {
-    out.input_tokens_details = { cached_tokens: u.total_cached_tokens };
-  }
-  if (typeof u.total_thought_tokens === 'number') {
-    out.output_tokens_details = { reasoning_tokens: u.total_thought_tokens };
-  }
-
-  return out;
-}
-
 function flattenOutputText(content: OutputContentPart[]): string {
   return content
     .filter((p): p is Extract<OutputContentPart, { type: 'output_text' }> =>
@@ -355,6 +323,9 @@ function encodeUsage(usage: HelixUsage): Record<string, unknown> {
   };
   if (usage.input_tokens_details?.cached_tokens !== undefined) {
     out.total_cached_tokens = usage.input_tokens_details.cached_tokens;
+  }
+  if (usage.input_tokens_details?.tool_use_tokens !== undefined) {
+    out.total_tool_use_tokens = usage.input_tokens_details.tool_use_tokens;
   }
   if (usage.output_tokens_details?.reasoning_tokens !== undefined) {
     out.total_thought_tokens = usage.output_tokens_details.reasoning_tokens;

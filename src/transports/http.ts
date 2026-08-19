@@ -43,22 +43,33 @@ const VERSION_SEGMENT = /^v\d+[a-z]*\d*$/;
  *   https://api.openai.com             + /v1/chat/completions  → …/v1/chat/completions
  *   https://api.openai.com/v1          + /v1/chat/completions  → …/v1/chat/completions
  *   https://api.llm-mock.dev/openai/v1 + /v1/chat/completions  → …/openai/v1/chat/completions
+ *
+ * The duplicate is dropped from the **base**, not from the path, and that is what
+ * makes Gemini's Files API work. It writes `/upload/v1beta/files`, with `/upload`
+ * *before* the version, so removing the path's leading segment would give
+ * `…/v1beta/upload/v1beta/files` — a 404 from Google. The version belongs to the
+ * path; the base gives up its own when the two agree.
+ *
+ *   https://…googleapis.com/v1beta     + /upload/v1beta/files  → …/upload/v1beta/files
  */
 export function resolveUrl(
   baseUrl: string,
   path: string,
   query?: Record<string, string>,
 ): string {
-  const base = baseUrl.replace(/\/+$/, '');
+  let base = baseUrl.replace(/\/+$/, '');
   const baseLastSegment = base.split('/').pop() ?? '';
 
-  let suffix = path.startsWith('/') ? path : `/${path}`;
+  const suffix = path.startsWith('/') ? path : `/${path}`;
 
-  if (VERSION_SEGMENT.test(baseLastSegment)) {
-    const [, firstSegment] = suffix.split('/');
-    if (firstSegment === baseLastSegment) {
-      suffix = suffix.slice(firstSegment.length + 1);
-    }
+  // Only the first two segments of the path are examined: far enough to find the
+  // version behind an `/upload`, and near enough that a `files/v1beta` id further
+  // down cannot be mistaken for one.
+  if (
+    VERSION_SEGMENT.test(baseLastSegment) &&
+    suffix.split('/', 3).includes(baseLastSegment)
+  ) {
+    base = base.slice(0, -(baseLastSegment.length + 1));
   }
 
   const url = new URL(base + suffix);

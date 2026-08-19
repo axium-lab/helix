@@ -13,6 +13,7 @@
  */
 
 import { HelixObject } from './object.js';
+import { emptyUsage } from './usage.js';
 import type {
   HelixEvent,
   HelixDelta,
@@ -47,11 +48,7 @@ export class ResponseAccumulator {
   private model = '';
   private createdAt: number | null = null;
   private finishReason: HelixFinishReason | null = null;
-  private usage: HelixUsage = {
-    input_tokens: 0,
-    output_tokens: 0,
-    total_tokens: 0,
-  };
+  private usage: HelixUsage = emptyUsage();
   private error: unknown = null;
   private failed = false;
   private finished = false;

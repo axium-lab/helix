@@ -184,6 +184,29 @@ describe('gemini response — round trip', () => {
     );
   });
 
+  it('carries toolUsePromptTokenCount both ways', () => {
+    // Hand-written: none of the captured payloads used a tool, and this is the one
+    // usage field whose only home in the IR is `input_tokens_details`, so a round
+    // trip is the only thing that proves the return leg emits it again.
+    const wire = {
+      candidates: [
+        { content: { role: 'model', parts: [{ text: 'ok' }] }, finishReason: 'STOP' },
+      ],
+      usageMetadata: {
+        promptTokenCount: 5,
+        candidatesTokenCount: 4,
+        totalTokenCount: 16,
+        toolUsePromptTokenCount: 7,
+      },
+    };
+
+    const ir = decodeGenerateResponse(wrap(wire), MODEL);
+    expect(ir.usage.input_tokens_details).toEqual({ tool_use_tokens: 7 });
+
+    const body = encodeGenerateResponse(ir).body as Record<string, any>;
+    expect(body.usageMetadata.toolUsePromptTokenCount).toBe(7);
+  });
+
   it('re-emits STOP for a tool call, losing nothing', () => {
     // Encoding cannot say `tool_use`, because Gemini has no such value — but the
     // functionCall part remains, so decode can derive it again.

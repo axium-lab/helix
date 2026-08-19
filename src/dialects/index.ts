@@ -15,6 +15,21 @@ export { openaiDialect } from './openai/index.js';
 export { geminiDialect } from './gemini/index.js';
 
 /**
+ * The usage mappers, one per surface.
+ *
+ * The exception to "only the translators are public": a caller that proxies a
+ * stream through verbatim holds the provider's usage object but no
+ * `DecodedRequest`, so `decodeResponse` is out of reach and `decodeRequest`
+ * throws on requests it is forwarding fine. These give it the vocabulary alone.
+ * Each dialect's `usage.ts` carries the reasoning.
+ */
+export {
+  decodeGenerateUsage,
+  decodeInteractionUsage,
+} from './gemini/usage.js';
+export { decodeChatUsage, decodeResponsesUsage } from './openai/usage.js';
+
+/**
  * The registry.
  *
  * Still a partial record while `anthropic` is being written — better a compiler
