@@ -11,6 +11,9 @@
  *   OpenAI   POST /v1/chat/completions              model in the body
  *   Azure    POST /openai/deployments/{d}/chat/completions?api-version=…
  *
+ *   OpenAI   POST /v1/files
+ *   Azure    POST /openai/files?api-version=…
+ *
  * ---
  *
  * ## The one place a transport reads the body
@@ -128,6 +131,13 @@ export class AzureTransport extends HttpTransport {
     // the body, as on OpenAI proper.
     if (path === '/responses') {
       return inference({ ...req, path: '/openai/responses' });
+    }
+
+    // Files live under `/openai` like the responses surface: no deployment in the
+    // path, and the inference api-version applies. v0.1 got this rewrite for free
+    // from the `AzureOpenAI` SDK; without the SDK it has to be written down.
+    if (path === '/files' || path.startsWith('/files/')) {
+      return inference({ ...req, path: `/openai${path}` });
     }
 
     if (path === '/models') {
