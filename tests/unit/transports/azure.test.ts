@@ -285,4 +285,63 @@ describe('AzureTransport — zero translation code', () => {
     expect(fetchImpl.mock.calls[0]?.[0]).toContain('/deployments/gpt4o-prod/');
     expect(fetchImpl.mock.calls[0]?.[1]?.headers['api-key']).toBe('azure-key');
   });
+
+  describe('files', () => {
+    // v0.1 reached Azure's Files API through the `AzureOpenAI` SDK, which built
+    // `/openai/files?api-version=…` on its own. The zero-dependency transport has
+    // to do that rewrite itself, or `files.*` silently lands on `/v1/files` → 404.
+    const transportWith = (fetchImpl: ReturnType<typeof okFetch>) =>
+      new AzureTransport({
+        ...config,
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      });
+
+    it('rewrites the upload path under /openai with the inference api-version', async () => {
+      const fetchImpl = okFetch();
+      await transportWith(fetchImpl).send({
+        method: 'POST',
+        path: '/v1/files',
+        body: {},
+      });
+
+      const url = fetchImpl.mock.calls[0]?.[0] ?? '';
+      expect(url).toContain('/openai/files?');
+      expect(url).toContain('api-version=2024-10-01-preview');
+      expect(url).not.toContain('/v1/');
+      expect(url).not.toContain('/deployments/');
+    });
+
+    it('rewrites per-file paths and keeps the method', async () => {
+      const fetchImpl = okFetch();
+      await transportWith(fetchImpl).send({
+        method: 'DELETE',
+        path: '/v1/files/file-abc',
+      });
+
+      expect(fetchImpl.mock.calls[0]?.[0]).toContain('/openai/files/file-abc?');
+      expect(fetchImpl.mock.calls[0]?.[1]?.method).toBe('DELETE');
+    });
+
+    it('lists files end-to-end through the openai dialect', async () => {
+      const fetchImpl = okFetch({
+        object: 'list',
+        data: [
+          {
+            id: 'file-abc',
+            object: 'file',
+            bytes: 12,
+            created_at: 1,
+            filename: 'h.pdf',
+            purpose: 'user_data',
+          },
+        ],
+      });
+
+      const files = await new Helix({ transport: transportWith(fetchImpl) }).files.list();
+
+      expect(files.map((f) => f.id)).toEqual(['file-abc']);
+      expect(fetchImpl.mock.calls[0]?.[0]).toContain('/openai/files?');
+      expect(fetchImpl.mock.calls[0]?.[1]?.headers['api-key']).toBe('azure-key');
+    });
+  });
 });
