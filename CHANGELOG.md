@@ -8,6 +8,24 @@ with pre-1.0 conventions: minor bumps signal BREAKING changes; patch bumps are s
 
 ## [Unreleased]
 
+## [0.3.2] — 2026-08-27
+
+### Fixed
+
+- **`files.*` on Azure**, listed as supported since `0.2.0` and **404** in
+  practice. `AzureTransport` rewrites the paths it knows — chat, responses,
+  models — and forwards the rest untouched, so every file call went out as
+  `/v1/files`, which Azure does not serve. v0.1 never hit this because the
+  `AzureOpenAI` SDK built `/openai/files?api-version=…` on its own; without the
+  SDK the rewrite has to be written down.
+
+  `/files` and `/files/{id}` now land under `/openai` with the inference
+  api-version, like the responses surface: **no deployment in the path**, since a
+  file is not scoped to one. Method and body pass through as before, so `create`,
+  `list` and `delete` reach the right URL without any translation code — the
+  claim `0.2.0` made about Azure holds again.
+
+
 ## [0.3.1] — 2026-08-19
 
 ### Added
