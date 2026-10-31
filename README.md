@@ -5,16 +5,21 @@ Translation between LLM wire formats, plus a provider-agnostic SDK.
 **A single npm package, with no server and no process of its own.** It gets
 imported. The parent project, **Axium**, is what exposes HTTP.
 
-> **Branch `refactor`.** Complete rewrite of v0.1, which is frozen on `main` as a
-> reference and is neither compiled nor tested. It used to be vendored here under
-> `old_code/`; consult it with `git show main:<path>` instead.
+> **This is the rewrite.** v0.1 was a completely different codebase, kept only as
+> a map of provider quirks. It is no longer in the tree: the last commit that carried
+> it under `old_code/` is `51aa202`, so `git show 51aa202:old_code/<path>` reaches
+> any file of it. See [Why v0.1 is kept](#why-v01-is-kept).
 
 ---
 
 ## What works, and what does not
 
-The honest version. Nothing below is aspirational — every ✅ is exercised by the
-test suite, and most of it against a live server.
+The honest version. Every ✅ is exercised by the test suite, but **the suite is
+mostly unit and mock**. Only three endpoints have ever been called for real from
+these tests — OpenAI, Gemini and Gemini Enterprise, each with a handful of cheap
+calls — and that tier self-skips without credentials. Anything else marked ✅ is
+"the request we build looks right", which is weaker: the Azure Files rewrite was
+✅ for two releases while returning 404 in practice (see `CHANGELOG.md`, 0.3.2).
 
 ### Dialects
 
@@ -22,9 +27,19 @@ A dialect is a wire format Helix can both read and write.
 
 | Dialect | Status | Surfaces |
 |---|---|---|
-| **`openai`** | ✅ complete | `/v1/chat/completions` and `/v1/responses` |
-| **`gemini`** | ✅ complete | `generateContent` / `streamGenerateContent`, and the **Interactions API** |
+| **`openai`** | ✅ generation, streaming, models, files · ❌ **stored responses** | `/v1/chat/completions` and `/v1/responses` |
+| **`gemini`** | ✅ `generateContent` complete · ⚠️ Interactions with gaps | `generateContent` / `streamGenerateContent`, and the **Interactions API** |
 | **`anthropic`** | ❌ **not implemented** | — |
+
+Two things the `openai` dialect does **not** do yet, both loud rather than silent:
+
+- **`responses.get` / `.cancel` / `.delete` throw `server_error`**, even though
+  `/v1/responses` serves all three. Note that `OpenAITransport` and
+  `AzureTransport` still report `capabilities.responseState: true` — the
+  capability describes the endpoint, and the dialect has not caught up with it.
+- **No explicit target surface.** `encodeOptions.surface` is read by the `gemini`
+  dialect only; this one infers its surface from the source, so "translate this
+  Gemini request to `/v1/responses` specifically" is not expressible.
 
 Gemini's [Interactions API](https://ai.google.dev/gemini-api/docs) — the surface
 Google recommends for new work — is opt-in, so existing callers keep the behaviour
@@ -46,6 +61,12 @@ directly onto `thinking_level`. Two things to know before switching:
 - **Multi-turn tool use needs the whole assistant turn replayed**, reasoning
   included — the signature it carries is validated server-side. In exchange, the
   round trip works, which it does not on `generateContent` (see `por-arreglar.md`).
+- **Agent interactions are refused**, not downgraded: `agent`, `agent_config` and
+  `max_total_tokens` have no IR representation, so `decodeRequest` throws.
+- **Native tools do not translate.** `google_search`, `code_execution`,
+  `url_context`, `file_search`, `google_maps` and `mcp_server` survive a
+  same-surface round trip through `passthrough` and are dropped with a warning
+  when the target is another dialect.
 
 Anthropic is not started. `dialects.anthropic` does not exist and will not
 compile — the registry is typed as a partial record precisely so that a missing
@@ -56,15 +77,81 @@ dialect is a compile error rather than an `undefined` at runtime.
 An endpoint is *where* a request goes. Several share one dialect, which is the
 point of separating the two.
 
-| Transport | Dialect | Generation | Streaming | Models | Files |
-|---|---|---|---|---|---|
-| `OpenAITransport` | `openai` | ✅ | ✅ | ✅ | ✅ |
-| `AzureTransport` | `openai` | ✅ | ✅ | ✅ | ✅ |
-| `OpenAICompatibleTransport` | `openai` | ✅ | ✅ | ⚠️ | ⚠️ |
-| `GeminiTransport` | `gemini` | ✅ | ✅ | ✅ | ✅ |
-| `GeminiEnterpriseTransport` | `gemini` | ✅ | ✅ | ✅ | ⚠️ via Cloud Storage |
-| **Anthropic** | `anthropic` | ❌ **not implemented** | | | |
-| **Bedrock** | `anthropic` | ❌ not planned | | | |
+| Transport | Dialect | Generation | Streaming | Models | Files | Tested against |
+|---|---|---|---|---|---|---|
+| `OpenAITransport` | `openai` | ✅ | ✅ | ✅ | ✅ | llm-mock, and live (`responses.create`, `test.connection`) |
+| `AzureTransport` — **Azure OpenAI, deployments API only**, `api-key` only | `openai` | ✅ | ✅ | ✅ | ✅ | **mocked `fetch` only** — never a live resource |
+| `OpenAICompatibleTransport` | `openai` | ✅ | ✅ | ⚠️ | ⚠️ | llm-mock |
+| `GeminiTransport` | `gemini` | ✅ | ✅ | ✅ | ✅ | llm-mock, and live (`responses.create`, translated request) |
+| `GeminiEnterpriseTransport` | `gemini` | ✅ | ✅ | ✅ | ⚠️ via Cloud Storage | llm-mock, and live (token, models URL, streaming, files) |
+| **Anthropic** | `anthropic` | ❌ **not implemented** | | | | |
+| **Bedrock** | `anthropic` | ❌ not planned | | | | |
+
+Authentication is a key on every transport except Gemini Enterprise, which does
+OAuth (below). **There is no Microsoft Entra ID support.**
+
+#### Azure and Microsoft Foundry
+
+"Supports Azure" would overstate it. `AzureTransport` is ~100 lines with no
+translation in them: it adds the `api-key` header, appends `?api-version=`, and
+rewrites four path families from OpenAI's layout to the **deployments API** —
+the oldest of the surfaces a Microsoft resource exposes today. Everything else is
+the `openai` dialect, unaware it is talking to Azure.
+
+Microsoft has since folded Azure OpenAI into **Microsoft Foundry** (formerly Azure
+AI Foundry). One Foundry resource serves several doors, each landing differently
+on Helix's two axes:
+
+| Door | Route | Dialect | Helix today |
+|---|---|---|---|
+| Azure OpenAI, deployments API | `/openai/deployments/{d}/…?api-version=` | `openai` | ✅ `AzureTransport` |
+| Azure OpenAI **v1** — the one Microsoft recommends; no `api-version`, model in the body; also serves DeepSeek, Grok, Llama, MAI | `/openai/v1/…` | `openai` | ⚠️ `OpenAICompatibleTransport` pointed at it, unverified (below) |
+| Claude in Microsoft Foundry | `/anthropic/v1/messages` | `anthropic` | ❌ no `anthropic` dialect, so no transport is possible |
+| Foundry Models inference | `/models/…?api-version=` | its own | ❌ not planned — Microsoft itself redirects to `/openai/v1` |
+| Foundry Agent Service | `{project}/openai/v1/responses`, agents, threads | — | ❌ a different plane, not generation |
+
+There is no `FoundryTransport` because Foundry is not one wire format: a transport
+answers `dialect` with a single value, and these doors need two. The honest shape
+is one transport per door — `/openai/v1` with Entra ID is the one actually
+missing; `/anthropic` waits on the dialect.
+
+**What you can do with a Foundry resource right now**
+
+- `AzureTransport` with an API key against `https://<resource>.openai.azure.com`:
+  chat, streaming, deployment listing and files for **OpenAI-model deployments**.
+  Other vendors' models on this old route are undocumented; do not count on them.
+- `OpenAICompatibleTransport` against the v1 route. Azure accepts the key as a
+  bearer token there, and the dialect already emits `/v1/…` paths, so no code
+  change should be needed. **Nobody has run this.**
+
+  ```ts
+  new OpenAICompatibleTransport({
+    baseUrl: 'https://<resource>.services.ai.azure.com/openai/v1',
+    apiKey, // sent as `Authorization: Bearer`
+  });
+  ```
+
+**What you cannot do**
+
+- **Authenticate with Microsoft Entra ID.** Key only. That rules out resources
+  with keys disabled and the Claude Mythos models, which accept Entra only.
+- **Call Claude.** The `/anthropic` door speaks Anthropic's Messages format.
+- **Use Agent Service**, agents or threads.
+
+**Specifics of `AzureTransport`**
+
+- The deployment name is read from `body.model` (or pinned with `deployment`),
+  which is the documented exception to "a transport never reads a payload".
+- `/v1/responses` is rewritten to `/openai/responses` **without** a deployment in
+  the path. Microsoft documents the Responses surface under `/openai/v1/responses`
+  only; this rewrite has not been checked against a live resource.
+- `models.list` goes to `/openai/deployments` with `api-version=2023-03-15-preview`
+  hardcoded (see [Why v0.1 is kept](#why-v01-is-kept)).
+- Files go to `/openai/files` with the inference `api-version`. Unit-tested,
+  not live-tested.
+- `responses.get` / `.cancel` / `.delete` would 404 even once the `openai` dialect
+  implements them: `/v1/responses/{id}` is not among the rewritten paths.
+- No live test exists. Everything above is "the URL we build looks right".
 
 ⚠️ **OpenAI-compatible vendors** (Groq, Ollama, OpenRouter, vLLM…) implement the
 generation surface reliably and the rest inconsistently. Declare what yours
@@ -113,6 +200,7 @@ not Storage.
 |---|---|
 | `responses.create` | ✅ |
 | `responses.stream` | ✅ decoding and encoding, in both directions |
+| `responses.get` / `cancel` / `delete` | ✅ Gemini Interactions only · ❌ `openai` dialect throws `server_error` |
 | `models.list` / `models.get` | ✅ |
 | `files.create` / `get` / `list` / `delete` | ✅ |
 | `test.connection` | ✅ |
@@ -238,7 +326,7 @@ npm run build         # tsup + the dist guard
 |---|---|---|---|
 | `test:unit` | fixtures on disk | **no** | dialects, the IR, pure logic |
 | `test:mock` | [llm-mock](https://github.com/axium-lab/llm-mock) | yes | transports, assembly, real wire shapes |
-| `test:integration` | real providers | yes | self-skips without credentials |
+| `test:integration` | OpenAI, Gemini, Gemini Enterprise — **not Azure** | yes | self-skips without credentials |
 | `test:manual` | real providers | yes | a scratchpad, not a check — **excluded from `npm test` and from CI** |
 
 The manual tier is a **mode, not a directory in the run**: `HELIX_MANUAL=1` makes
@@ -263,13 +351,13 @@ failure throws just as convincingly as a missing implementation.
 
 ## Why v0.1 is kept
 
-v0.1 is frozen on `main` with 8 ADRs, as a map of provider quirks paid for against
-real APIs. Several were carried into this rewrite and re-confirmed against a live
-server:
+v0.1 was a different codebase with 8 ADRs, a map of provider quirks paid for
+against real APIs. It is not in the tree any more; the last commit that carried it
+is `51aa202`, under `old_code/`. Several quirks were carried into this rewrite:
 
 - Azure lists deployments with `api-version=2023-03-15-preview` **hardcoded**:
   newer versions return 404 on that endpoint even when valid for inference
-  (ADR-0004).
+  (ADR-0004). Carried over, **not re-confirmed** — no live Azure test exists here.
 - Gemini Files enforces a **fixed 48 h retention**; `purpose` and `expires_after`
   are accepted and ignored.
 - Gemini Enterprise has no Files API at all, and is fronted by Cloud Storage instead.
@@ -279,8 +367,10 @@ server:
 - Eleven error categories with `httpStatus` fallbacks (502 connection, 504 timeout,
   500 otherwise) so an error can be forwarded straight to a client (ADR-0006).
 
-Consult it without leaving the branch:
+Consult it from git history:
 
 ```bash
-git show main:src/internal/providers/azure/azure.models.ts
+git show 51aa202:old_code/docs/adr/README.md                          # the ADR index
+git show 51aa202:old_code/docs/adr/0004-helix-azure-list-models.md
+git show 51aa202:old_code/src/internal/providers/azure/azure.models.ts
 ```
