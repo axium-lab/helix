@@ -5,22 +5,33 @@
  * combinatorial explosion. Azure and Gemini Enterprise are transports over existing
  * dialects, not dialects of their own, and both are now built: between them they
  * add two endpoints and zero lines of translation.
+ *
+ * ## Layout
+ *
+ * The root holds what every endpoint shares: the contract (`transport.ts`), the
+ * base class (`base.ts`), the only `fetch` in the package (`http.ts`) and SSE
+ * framing (`sse.ts`). Each vendor then gets a folder — `openai/`, `azure/`,
+ * `google/` — holding its endpoints together with whatever else that vendor
+ * needs: its own auth (`google/auth.ts`) or a files emulation
+ * (`google/enterprise-files.ts`). Grouped by vendor rather than by dialect
+ * because a vendor can serve several dialects (Gemini Enterprise also hosts
+ * Anthropic models), while auth and storage are always the vendor's.
  */
 
 import {
   OpenAITransport,
   OpenAICompatibleTransport,
-} from './openai.js';
+} from './openai/openai.js';
 import type {
   OpenAITransportConfig,
   OpenAICompatibleTransportConfig,
-} from './openai.js';
-import { GeminiTransport } from './gemini.js';
-import type { GeminiTransportConfig } from './gemini.js';
-import { AzureTransport } from './azure.js';
-import type { AzureTransportConfig } from './azure.js';
-import { GeminiEnterpriseTransport } from './gemini-enterprise.js';
-import type { GeminiEnterpriseTransportConfig } from './gemini-enterprise.js';
+} from './openai/openai.js';
+import { GeminiTransport } from './google/gemini.js';
+import type { GeminiTransportConfig } from './google/gemini.js';
+import { AzureTransport } from './azure/azure.js';
+import type { AzureTransportConfig } from './azure/azure.js';
+import { GeminiEnterpriseTransport } from './google/enterprise.js';
+import type { GeminiEnterpriseTransportConfig } from './google/enterprise.js';
 
 export type { Transport } from './transport.js';
 export { HttpTransport } from './base.js';
@@ -46,12 +57,12 @@ export type {
  * consumer reaching a sibling Google API needs exactly this and should not have
  * to add `google-auth-library` for it.
  */
-export { GoogleAuth } from './google-auth.js';
+export { GoogleAuth } from './google/auth.js';
 export type {
   GoogleAuthConfig,
   ServiceAccountKey,
   TokenResult,
-} from './google-auth.js';
+} from './google/auth.js';
 
 export { parseSse, formatSse } from './sse.js';
 export type { SseFrame } from './sse.js';

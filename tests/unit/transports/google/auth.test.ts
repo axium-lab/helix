@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeAll } from 'vitest';
-import { GoogleAuth } from '../../../src/transports/google-auth.js';
-import type { ServiceAccountKey } from '../../../src/transports/google-auth.js';
-import { isHelixError } from '../../../src/core/index.js';
+import { GoogleAuth } from '../../../../src/transports/google/auth.js';
+import type { ServiceAccountKey } from '../../../../src/transports/google/auth.js';
+import { isHelixError } from '../../../../src/core/index.js';
 
 /**
  * The only cryptography in the package.

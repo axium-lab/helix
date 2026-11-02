@@ -1,7 +1,7 @@
 /**
  * Google AI Studio — one of the two endpoints that speak the `gemini` dialect.
  *
- * The other is `gemini-enterprise.ts`: same dialect, service account auth, a
+ * The other is `enterprise.ts`: same dialect, service account auth, a
  * regional host, and files backed by Cloud Storage. That it is a transport and
  * not a dialect is the whole payoff of splitting the axes — it needed no
  * translation code.
@@ -11,17 +11,17 @@
  * API and the Interactions surface, and Gemini Enterprise serves neither.
  */
 
-import { FULL_CAPABILITIES, HelixError, isMultipartBody } from '../core/index.js';
+import { FULL_CAPABILITIES, HelixError, isMultipartBody } from '../../core/index.js';
 import type {
   Capabilities,
   DialectName,
   MultipartPart,
   WireRequest,
   WireResponse,
-} from '../core/index.js';
-import { HttpTransport } from './base.js';
-import type { HttpTransportConfig } from './base.js';
-import { performRequest } from './http.js';
+} from '../../core/index.js';
+import { HttpTransport } from '../base.js';
+import type { HttpTransportConfig } from '../base.js';
+import { performRequest } from '../http.js';
 
 const GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com';
 

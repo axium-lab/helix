@@ -6,10 +6,10 @@
  * different addresses.** Both answer `openai`.
  */
 
-import { FULL_CAPABILITIES } from '../core/index.js';
-import type { Capabilities, DialectName, WireRequest } from '../core/index.js';
-import { HttpTransport } from './base.js';
-import type { HttpTransportConfig } from './base.js';
+import { FULL_CAPABILITIES } from '../../core/index.js';
+import type { Capabilities, DialectName, WireRequest } from '../../core/index.js';
+import { HttpTransport } from '../base.js';
+import type { HttpTransportConfig } from '../base.js';
 
 const OPENAI_BASE_URL = 'https://api.openai.com';
 

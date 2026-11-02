@@ -2,9 +2,9 @@ import { describe, it, expect, vi } from 'vitest';
 import {
   OpenAITransport,
   OpenAICompatibleTransport,
-} from '../../../src/transports/openai.js';
-import { isHelixError } from '../../../src/core/index.js';
-import type { WireRequest } from '../../../src/core/index.js';
+} from '../../../../src/transports/openai/openai.js';
+import { isHelixError } from '../../../../src/core/index.js';
+import type { WireRequest } from '../../../../src/core/index.js';
 
 type Init = { method: string; headers: Record<string, string>; body?: string };
 type FetchArgs = [url: string, init?: Init];

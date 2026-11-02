@@ -1,8 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
-import { AzureTransport } from '../../../src/transports/azure.js';
-import { Helix } from '../../../src/sdk/index.js';
-import { openaiDialect } from '../../../src/dialects/index.js';
-import { loadFixture } from '../../helpers/fixtures.js';
+import { AzureTransport } from '../../../../src/transports/azure/azure.js';
+import { Helix } from '../../../../src/sdk/index.js';
+import { openaiDialect } from '../../../../src/dialects/index.js';
+import { loadFixture } from '../../../helpers/fixtures.js';
 
 type Init = { method: string; headers: Record<string, string>; body?: string };
 type FetchArgs = [url: string, init?: Init];

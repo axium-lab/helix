@@ -1,10 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
-import { GeminiEnterpriseTransport } from '../../../src/transports/gemini-enterprise.js';
-import { Helix } from '../../../src/sdk/index.js';
-import { geminiDialect } from '../../../src/dialects/index.js';
-import { isHelixError } from '../../../src/core/index.js';
-import { loadFixture } from '../../helpers/fixtures.js';
-import { sseFixture } from '../../helpers/sse-fixture.js';
+import { GeminiEnterpriseTransport } from '../../../../src/transports/google/enterprise.js';
+import { Helix } from '../../../../src/sdk/index.js';
+import { geminiDialect } from '../../../../src/dialects/index.js';
+import { isHelixError } from '../../../../src/core/index.js';
+import { loadFixture } from '../../../helpers/fixtures.js';
+import { sseFixture } from '../../../helpers/sse-fixture.js';
 
 type Init = { method: string; headers: Record<string, string>; body?: string };
 type FetchArgs = [url: string, init?: Init];

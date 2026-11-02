@@ -36,10 +36,10 @@
  * to avoid the body read entirely.
  */
 
-import { FULL_CAPABILITIES } from '../core/index.js';
-import type { Capabilities, DialectName, WireRequest } from '../core/index.js';
-import { HttpTransport } from './base.js';
-import type { HttpTransportConfig } from './base.js';
+import { FULL_CAPABILITIES } from '../../core/index.js';
+import type { Capabilities, DialectName, WireRequest } from '../../core/index.js';
+import { HttpTransport } from '../base.js';
+import type { HttpTransportConfig } from '../base.js';
 
 export interface AzureTransportConfig extends HttpTransportConfig {
   apiKey: string;

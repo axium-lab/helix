@@ -29,25 +29,25 @@
  * message that says what to do instead:
  *
  * - **The Files API.** There is none. Files live in Cloud Storage and are
- *   referenced by `gs://` URI — see `gemini-enterprise-files.ts`, and note that
+ *   referenced by `gs://` URI — see `enterprise-files.ts`, and note that
  *   the dialect already maps `file_id` ⇄ `fileUri`, so a `gs://` URI works as a
  *   `file_id` with no configuration at all.
  * - **The Interactions surface.** `responses.get`, `.cancel` and `.delete` have
  *   nowhere to go, hence `responseState: false`.
  */
 
-import { FULL_CAPABILITIES, HelixError } from '../core/index.js';
+import { FULL_CAPABILITIES, HelixError } from '../../core/index.js';
 import type {
   Capabilities,
   DialectName,
   WireRequest,
   WireResponse,
-} from '../core/index.js';
-import { HttpTransport } from './base.js';
-import type { HttpTransportConfig } from './base.js';
-import { GoogleAuth } from './google-auth.js';
-import type { GoogleAuthConfig } from './google-auth.js';
-import { GeminiEnterpriseFiles } from './gemini-enterprise-files.js';
+} from '../../core/index.js';
+import { HttpTransport } from '../base.js';
+import type { HttpTransportConfig } from '../base.js';
+import { GoogleAuth } from './auth.js';
+import type { GoogleAuthConfig } from './auth.js';
+import { GeminiEnterpriseFiles } from './enterprise-files.js';
 
 export interface GeminiEnterpriseTransportConfig
   extends HttpTransportConfig,
@@ -221,7 +221,7 @@ export class GeminiEnterpriseTransport extends HttpTransport {
    * The two are told apart by the presence of a `:verb` suffix, which is exactly
    * what distinguishes an operation from a resource in Google's own API style.
    *
-   * An unrecognised path passes through untouched, for the reason `azure.ts`
+   * An unrecognised path passes through untouched, for the reason `../azure/azure.ts`
    * gives: a wrong rewrite produces a 404 that looks like a bug in the caller's
    * code, while an unrewritten path fails in a way that points here.
    */

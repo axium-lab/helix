@@ -3,10 +3,10 @@ import {
   parseBucketUri,
   buildGsUri,
   parseGsUri,
-} from '../../../src/transports/gemini-enterprise-files.js';
-import { GeminiEnterpriseTransport } from '../../../src/transports/gemini-enterprise.js';
-import { Helix } from '../../../src/sdk/index.js';
-import { isHelixError } from '../../../src/core/index.js';
+} from '../../../../src/transports/google/enterprise-files.js';
+import { GeminiEnterpriseTransport } from '../../../../src/transports/google/enterprise.js';
+import { Helix } from '../../../../src/sdk/index.js';
+import { isHelixError } from '../../../../src/core/index.js';
 
 /**
  * Files on Gemini Enterprise, which has no Files API.

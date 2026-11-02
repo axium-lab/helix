@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
-import { GeminiTransport } from '../../../src/transports/gemini.js';
-import { geminiDialect } from '../../../src/dialects/index.js';
-import type { WireRequest } from '../../../src/core/index.js';
+import { GeminiTransport } from '../../../../src/transports/google/gemini.js';
+import { geminiDialect } from '../../../../src/dialects/index.js';
+import type { WireRequest } from '../../../../src/core/index.js';
 
 type Init = { method: string; headers: Record<string, string>; body?: string };
 type FetchArgs = [url: string, init?: Init];

@@ -90,6 +90,41 @@ point of separating the two.
 Authentication is a key on every transport except Gemini Enterprise, which does
 OAuth (below). **There is no Microsoft Entra ID support.**
 
+#### Doors × dialects
+
+The table above is by transport. This one is by **door** — every place you might
+want to send a request — and it makes the point of the two axes visible: many
+doors, **three wire formats**. Everything is 3 dialects × N transports.
+
+| Door | Dialect it speaks | Auth | Transport in Helix | Status |
+|---|---|---|---|---|
+| OpenAI, official | `openai` | bearer key | `OpenAITransport` | ✅ live-tested |
+| OpenAI-compatible (DeepSeek, Perplexity, Groq, Ollama, OpenRouter, vLLM…) | `openai`, partially | bearer key, or none | `OpenAICompatibleTransport` | ✅ generation; models and files vendor-dependent |
+| Azure OpenAI, deployments API | `openai` | `api-key` | `AzureTransport` | ✅ unit-tested only, never live |
+| Azure OpenAI / Foundry, v1 route | `openai` | key as bearer, or Entra ID | `OpenAICompatibleTransport` pointed at it | ⚠️ unverified; Entra ❌ |
+| Claude in Microsoft Foundry | `anthropic` | `x-api-key`, or Entra ID | — | ❌ dialect missing |
+| Gemini, AI Studio | `gemini` | `x-goog-api-key` | `GeminiTransport` | ✅ live-tested |
+| Gemini Enterprise (Vertex AI) | `gemini` | Google OAuth | `GeminiEnterpriseTransport` | ✅ live-tested |
+| Claude on Vertex AI | `anthropic`, Vertex URL layout | Google OAuth | — | ❌ dialect missing |
+| Anthropic, official | `anthropic` | `x-api-key` | — | ❌ dialect missing |
+| Claude on Bedrock | `anthropic`, Bedrock URL layout | AWS SigV4 | — | ❌ not planned |
+
+Two things this table says that the one above does not:
+
+- **The `anthropic` dialect opens four doors at once** — Anthropic itself, Claude
+  in Foundry, Claude on Vertex and Bedrock. For Vertex, half the transport already
+  exists: `GoogleAuth` is the same OAuth Gemini Enterprise uses. It is the piece
+  with the most return per line of code in the project.
+- **Vertex and Bedrock would be the third body-reading exception.** On both, the
+  model goes in the URL rather than the body, and the body carries an
+  `anthropic_version` field instead of the header. A transport would have to
+  remove `model` from the payload and add a field — exactly what the
+  [design principle](#the-design-principle) says should grow the contract rather
+  than collect another exception.
+
+"Azure Foundry" is not one door but three: the v1 route above, Claude, and a
+`/models` inference API that Microsoft is retiring. Details follow.
+
 #### Azure and Microsoft Foundry
 
 "Supports Azure" would overstate it. `AzureTransport` is ~100 lines with no

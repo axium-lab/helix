@@ -5,10 +5,10 @@
  * made `prepare()` async — "Gemini Enterprise exchanges a service account for
  * an OAuth token, and that is a network round trip of its own".
  *
- * It lives apart from `gemini-enterprise.ts` for three reasons. It is itself **a
+ * It lives apart from `enterprise.ts` for three reasons. It is itself **a
  * network client** (the token exchange), so folding it in would make one file do
- * path rewriting *and* credential minting, when `gemini-enterprise.ts` should
- * read like `azure.ts`: config, capabilities, `prepare()`, done. It is the **only
+ * path rewriting *and* credential minting, when `enterprise.ts` should
+ * read like `../azure/azure.ts`: config, capabilities, `prepare()`, done. It is the **only
  * cryptography in the package**, and isolating that keeps the fact greppable.
  * And it is not specific to that endpoint: Anthropic's models are served there
  * too (`publishers/anthropic/models/…`), and any other Google API would mint a
@@ -22,7 +22,7 @@
  * "we added a dependency".
  */
 
-import { HelixError } from '../core/index.js';
+import { HelixError } from '../../core/index.js';
 
 /** Where a token comes from, in order of precedence. See `GoogleAuth.token`. */
 export interface GoogleAuthConfig {

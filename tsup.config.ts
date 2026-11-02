@@ -25,7 +25,7 @@ const entry = [
  * erases them and nothing of theirs survives into `dist/`.
  *
  * `@google-cloud/storage` is the exception: it is a real `optionalDependency`,
- * loaded by a dynamic `import()` in `src/transports/gemini-enterprise-files.ts` to back
+ * loaded by a dynamic `import()` in `src/transports/google/enterprise-files.ts` to back
  * files on Gemini Enterprise. Left to itself, tsup follows that `import()` and inlines
  * the whole library — measured at **1.9 MB** in `transports/index.js`, shipped to
  * every consumer including those who only use OpenAI. Marking it external keeps

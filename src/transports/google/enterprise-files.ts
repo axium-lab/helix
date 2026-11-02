@@ -41,13 +41,13 @@
  * and the package keeps its promise of no *required* runtime dependencies.
  */
 
-import { HelixError, isMultipartBody } from '../core/index.js';
+import { HelixError, isMultipartBody } from '../../core/index.js';
 import type {
   MultipartPart,
   WireRequest,
   WireResponse,
-} from '../core/index.js';
-import type { GoogleAuth, ServiceAccountKey } from './google-auth.js';
+} from '../../core/index.js';
+import type { GoogleAuth, ServiceAccountKey } from './auth.js';
 
 export interface GeminiEnterpriseFilesConfig {
   /** `gs://bucket` or `gs://bucket/prefix`. */
