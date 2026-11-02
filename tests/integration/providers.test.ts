@@ -4,6 +4,7 @@ import {
   OpenAITransport,
   GeminiTransport,
   GeminiEnterpriseTransport,
+  AnthropicTransport,
 } from '../../src/transports/index.js';
 import type { HelixRequest } from '../../src/core/index.js';
 
@@ -24,6 +25,7 @@ import type { HelixRequest } from '../../src/core/index.js';
 
 const OPENAI_KEY = process.env.HELIX_OPENAI_API_KEY ?? '';
 const GEMINI_KEY = process.env.HELIX_GEMINI_API_KEY ?? '';
+const ANTHROPIC_KEY = process.env.HELIX_ANTHROPIC_API_KEY ?? '';
 const GEMINI_ENTERPRISE_PROJECT = process.env.HELIX_GEMINI_ENTERPRISE_PROJECT ?? '';
 const GEMINI_ENTERPRISE_CREDENTIALS = process.env.HELIX_GEMINI_ENTERPRISE_CREDENTIALS ?? '';
 const GEMINI_ENTERPRISE_LOCATION = process.env.HELIX_GEMINI_ENTERPRISE_LOCATION ?? 'us-central1';
@@ -82,6 +84,111 @@ describe.skipIf(OPENAI_KEY === '')('OpenAI, live', () => {
   it(
     'reports connectivity',
     async () => {
+      await expect(helix.test.connection()).resolves.toBe(true);
+    },
+    TIMEOUT_MS,
+  );
+});
+
+describe.skipIf(ANTHROPIC_KEY === '')('Anthropic, live', () => {
+  const helix = new Helix({
+    transport: new AnthropicTransport({ apiKey: ANTHROPIC_KEY }),
+  });
+
+  /**
+   * No `temperature`. Measured 2026-11-02 against `claude-haiku-5-5`: even on
+   * API version `2023-06-01`, a non-default value answers
+   * `400 "temperature is deprecated for this model"`. That is the model's rule,
+   * not a translation defect — the dialect sends what it was given, and a
+   * caller targeting a Claude 5.x model must leave the sampling parameters out.
+   */
+  const { temperature: _temperature, ...PROMPT_NO_SAMPLING } = PROMPT;
+
+  it(
+    'accepts our request and returns a decodable response',
+    async () => {
+      // Haiku: the cheapest current model, and the one-word answer needs little.
+      const res = await helix.responses.create({
+        ...PROMPT_NO_SAMPLING,
+        model: 'claude-haiku-5-5',
+      });
+
+      expect(res.status).toBe('completed');
+      expect(res.output_text.length).toBeGreaterThan(0);
+      expect(res.usage.input_tokens).toBeGreaterThan(0);
+      expect(res.usage.output_tokens).toBeGreaterThan(0);
+      expect(res.id).toMatch(/^msg_/);
+      expect(res.finish_reason).toBe('end_turn');
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'streams, and the assembled response matches the non-streaming shape',
+    async () => {
+      const { eventsToResponse } = await import('../../src/core/index.js');
+      const res = await eventsToResponse(
+        helix.responses.stream({ ...PROMPT_NO_SAMPLING, model: 'claude-haiku-5-5' }),
+        'anthropic',
+      );
+      expect(res.status).toBe('completed');
+      expect(res.output_text.length).toBeGreaterThan(0);
+      expect(res.usage.input_tokens).toBeGreaterThan(0);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'accepts a request translated from OpenAI, tools included',
+    async () => {
+      // The claim the mock cannot settle: that a translated body is *valid*, not
+      // merely well-formed — `input_schema` named right, `max_tokens` supplied,
+      // the tool_choice shape accepted.
+      const { openaiDialect, anthropicDialect } = await import(
+        '../../src/dialects/index.js'
+      );
+
+      const decoded = openaiDialect.decodeRequest({
+        method: 'POST',
+        path: '/v1/chat/completions',
+        body: {
+          model: 'claude-haiku-5-5',
+          messages: [
+            { role: 'system', content: 'Answer with exactly one word.' },
+            { role: 'user', content: 'Say: pong' },
+          ],
+          max_tokens: 64,
+          tools: [
+            {
+              type: 'function',
+              function: {
+                name: 'noop',
+                description: 'Does nothing.',
+                parameters: {
+                  type: 'object',
+                  properties: { x: { type: 'string' } },
+                  additionalProperties: false,
+                },
+              },
+            },
+          ],
+        },
+      });
+
+      const { wire, warnings } = anthropicDialect.encodeRequest(decoded);
+      expect(warnings).toEqual([]);
+
+      const upstream = await new AnthropicTransport({ apiKey: ANTHROPIC_KEY }).send(wire);
+      expect(upstream.status).toBe(200);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'lists models and reports connectivity',
+    async () => {
+      const models = await helix.models.list();
+      expect(models.some((m) => m.id.startsWith('claude-'))).toBe(true);
       await expect(helix.test.connection()).resolves.toBe(true);
     },
     TIMEOUT_MS,

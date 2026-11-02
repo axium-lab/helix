@@ -27,6 +27,13 @@ export const MOCK = {
   openaiBaseUrl: `${root}/openai/v1`,
   geminiBaseUrl: `${root}/gemini`,
   /**
+   * Anthropic, verified 2026-11-02: messages, streaming, models and the native
+   * 401 shape, with either `Authorization: Bearer` or `x-api-key`. Files are
+   * served only behind the legacy `files-api-2025-04-14` beta header, which the
+   * files suite passes through the transport.
+   */
+  anthropicBaseUrl: `${root}/anthropic/v1`,
+  /**
    * Gemini Enterprise, under the name v0.1 gave it. Re-verified 2026-08-15: it serves
    * generation, streaming and the publisher-model collection faithfully, and
    * enforces `Authorization: Bearer` like the real thing.

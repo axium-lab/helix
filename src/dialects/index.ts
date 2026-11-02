@@ -9,10 +9,12 @@
 import type { Dialect } from './dialect.js';
 import { openaiDialect } from './openai/index.js';
 import { geminiDialect } from './gemini/index.js';
+import { anthropicDialect } from './anthropic/index.js';
 
 export type { Dialect } from './dialect.js';
 export { openaiDialect } from './openai/index.js';
 export { geminiDialect } from './gemini/index.js';
+export { anthropicDialect } from './anthropic/index.js';
 
 /**
  * The usage mappers, one per surface.
@@ -28,16 +30,17 @@ export {
   decodeInteractionUsage,
 } from './gemini/usage.js';
 export { decodeChatUsage, decodeResponsesUsage } from './openai/usage.js';
+export { decodeMessagesUsage } from './anthropic/usage.js';
 
 /**
  * The registry.
  *
- * Still a partial record while `anthropic` is being written — better a compiler
- * error at the access site than a `dialects.anthropic` that types fine and is
- * `undefined` at runtime. It becomes a complete `Record<DialectName, Dialect>`
- * once the third one exists.
+ * Complete now that the third dialect exists: `satisfies Record<…>` makes a
+ * missing entry a compile error, and the literal type keeps each property
+ * narrow, so `dialects.anthropic` is a `Dialect` and not a `Dialect | undefined`.
  */
 export const dialects = {
   openai: openaiDialect,
   gemini: geminiDialect,
-} satisfies Partial<Record<Dialect['name'], Dialect>>;
+  anthropic: anthropicDialect,
+} satisfies Record<Dialect['name'], Dialect>;

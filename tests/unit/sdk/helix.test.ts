@@ -8,7 +8,11 @@ import {
 import { geminiDialect, openaiDialect } from '../../../src/dialects/index.js';
 import type { Transport } from '../../../src/transports/index.js';
 import { isHelixError, FULL_CAPABILITIES } from '../../../src/core/index.js';
-import type { HelixRequest, HelixWarning } from '../../../src/core/index.js';
+import type {
+  DialectName,
+  HelixRequest,
+  HelixWarning,
+} from '../../../src/core/index.js';
 import { loadFixture } from '../../helpers/fixtures.js';
 
 type Init = { method: string; headers: Record<string, string>; body?: string };
@@ -52,8 +56,10 @@ describe('Helix — construction', () => {
   it('throws rather than guessing for an unknown dialect', () => {
     // A wrong guess would produce requests the provider rejects for reasons that
     // look like a bug in the caller's own code.
+    // A name outside the registry. Cast because `DialectName` is closed, which
+    // is exactly what a third-party dialect has to do too.
     const rogue: Transport = {
-      dialect: 'anthropic',
+      dialect: 'mistral' as DialectName,
       capabilities: FULL_CAPABILITIES,
       prepare: (req) => Promise.resolve(req),
       send: () => Promise.resolve({ status: 200, body: {} }),

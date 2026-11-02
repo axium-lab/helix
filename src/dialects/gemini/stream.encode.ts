@@ -188,6 +188,7 @@ function parseArgs(buffer: string): unknown {
 function fromFinishReason(reason: HelixFinishReason): string {
   switch (reason) {
     case 'max_tokens':
+    case 'context_window_exceeded':
       return 'MAX_TOKENS';
     case 'content_filter':
       return 'SAFETY';

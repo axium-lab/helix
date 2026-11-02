@@ -393,7 +393,18 @@ export function encodeResponsesBody(
   }
 
   if (request.reasoning?.effort !== undefined) {
-    body.reasoning = { effort: request.reasoning.effort };
+    const effort = request.reasoning.effort;
+    // OpenAI's ladder stops at `high`; the two Anthropic levels above it clamp.
+    if (effort === 'xhigh' || effort === 'max') {
+      warn(
+        'lossy_conversion',
+        `OpenAI has no '${effort}' reasoning effort; it was lowered to 'high'.`,
+        'reasoning.effort',
+      );
+      body.reasoning = { effort: 'high' };
+    } else {
+      body.reasoning = { effort };
+    }
   }
 
   // Unlike chat, this surface *does* support reasoning — but neither surface has

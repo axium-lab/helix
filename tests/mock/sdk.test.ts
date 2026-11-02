@@ -3,6 +3,7 @@ import { Helix } from '../../src/sdk/index.js';
 import {
   OpenAICompatibleTransport,
   GeminiTransport,
+  AnthropicTransport,
 } from '../../src/transports/index.js';
 import { isHelixError } from '../../src/core/index.js';
 import type { HelixRequest } from '../../src/core/index.js';
@@ -43,6 +44,92 @@ describe.skipIf(SKIP_MOCK)('SDK against llm-mock', () => {
         baseUrl: MOCK.geminiBaseUrl,
       }),
     });
+
+  const anthropicHelix = (apiKey = MOCK.apiKey) =>
+    new Helix({
+      transport: new AnthropicTransport({
+        apiKey,
+        baseUrl: MOCK.anthropicBaseUrl,
+      }),
+    });
+
+  describe('anthropic', () => {
+    it(
+      'completes a generation end to end',
+      async () => {
+        const res = await anthropicHelix().responses.create({
+          ...PROMPT,
+          model: 'claude-haiku-5-5',
+        });
+
+        expect(res.object).toBe('response');
+        expect(res.status).toBe('completed');
+        expect(res.finish_reason).toBe('end_turn');
+        expect(res.output_text).toContain('Say hello.');
+        expect(res.usage.total_tokens).toBeGreaterThan(0);
+        expect(res.metadata.provider).toBe('anthropic');
+        expect(res.id).toMatch(/^msg_/);
+        // No timestamp from Anthropic either.
+        expect(res.created_at).toBeNull();
+      },
+      NETWORK_TIMEOUT_MS,
+    );
+
+    it(
+      'deduplicates the version against a real server',
+      async () => {
+        // The base URL ends in /v1 and the dialect emits /v1/messages.
+        expect(MOCK.anthropicBaseUrl.endsWith('/v1')).toBe(true);
+        await expect(
+          anthropicHelix().responses.create({ ...PROMPT, model: 'claude-haiku-5-5' }),
+        ).resolves.toBeDefined();
+      },
+      NETWORK_TIMEOUT_MS,
+    );
+
+    it(
+      'reports a real 401 as an auth error, with the request id',
+      async () => {
+        try {
+          await anthropicHelix(MOCK.invalidApiKey).responses.create({
+            ...PROMPT,
+            model: 'claude-haiku-5-5',
+          });
+          expect.unreachable('should have thrown');
+        } catch (err) {
+          expect(isHelixError(err)).toBe(true);
+          if (isHelixError(err)) {
+            expect(err.category).toBe('auth_error');
+            expect(err.httpStatus).toBe(401);
+            expect(err.requestId).toMatch(/^req_/);
+            expect(err.retryable).toBe(false);
+          }
+        }
+      },
+      NETWORK_TIMEOUT_MS,
+    );
+
+    it(
+      'lists models with the limits Anthropic reports',
+      async () => {
+        const models = await anthropicHelix().models.list();
+        expect(models.length).toBeGreaterThan(0);
+        expect(models.every((m) => m.object === 'model')).toBe(true);
+        expect(models[0]?.context_window).toBeGreaterThan(0);
+        expect(models[0]?.display_name).toBeTruthy();
+      },
+      NETWORK_TIMEOUT_MS,
+    );
+
+    it(
+      'reports connectivity truthfully in both directions',
+      async () => {
+        await expect(anthropicHelix().test.connection()).resolves.toBe(true);
+        await expect(anthropicHelix(MOCK.invalidApiKey).test.connection()).resolves.toBe(false);
+      },
+      NETWORK_TIMEOUT_MS,
+    );
+  });
 
   describe('openai', () => {
     it(

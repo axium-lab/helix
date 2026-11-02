@@ -65,9 +65,10 @@ URLs and no API keys. It takes text in and gives text back. It is a pure functio
 which is why it gets tested against sample files, in milliseconds, with no
 credentials.
 
-There are **two** today: `dialects.openai` and `dialects.gemini`, both complete.
-`dialects.anthropic` does not exist — the registry is typed so that reaching for it
-is a compile error rather than an `undefined` at runtime.
+There are **three** today: `dialects.openai`, `dialects.gemini` and
+`dialects.anthropic`, all complete for text generation. The registry is a full
+`Record`, so a missing entry is a compile error rather than an `undefined` at
+runtime.
 
 ### Its methods
 
@@ -160,9 +161,9 @@ different address**. It speaks the same language as OpenAI but lives at another 
 and authenticates differently — and adding it required **no translation code at
 all**, which is the clearest evidence the split was right.
 
-Five exist today: `OpenAITransport`, `AzureTransport`, `GeminiTransport`,
-`GeminiEnterpriseTransport` and `OpenAICompatibleTransport` (Groq, Ollama, OpenRouter,
-vLLM…). Anthropic is not implemented.
+Six exist today: `OpenAITransport`, `AzureTransport`, `GeminiTransport`,
+`GeminiEnterpriseTransport`, `OpenAICompatibleTransport` (Groq, Ollama, OpenRouter,
+vLLM…) and `AnthropicTransport`.
 
 **Gemini Enterprise is the clearest proof of the split, cleaner than Azure.** It answers
 `generateContent` byte-identically to Google AI Studio, so the `gemini` dialect
@@ -356,10 +357,10 @@ streaming where you ignore the intermediate steps.
 
 | | Built |
 |---|---|
-| Dialects | `openai` (two surfaces), `gemini` — **no `anthropic`** |
-| Transports | OpenAI, Azure, OpenAI-compatible, Gemini, Gemini Enterprise — **no Anthropic** |
+| Dialects | `openai` (two surfaces), `gemini` (two surfaces), `anthropic` |
+| Transports | OpenAI, Azure, OpenAI-compatible, Gemini, Gemini Enterprise, Anthropic |
 | Operations | generation, streaming, models, files, connection check |
 
-Two dialects, five endpoints. That ratio is the whole argument.
+Three dialects, six endpoints. That ratio is the whole argument.
 
 The compatibility tables in [`README.md`](./README.md) have the detail.

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { openaiDialect, geminiDialect } from '../../src/dialects/index.js';
+import { openaiDialect, geminiDialect, anthropicDialect } from '../../src/dialects/index.js';
 import type { Dialect } from '../../src/dialects/index.js';
 import type {
   HelixRequest,
@@ -37,7 +37,7 @@ interface Adapter {
   response(fixture: string): WireResponse;
 }
 
-const adapters: Record<'openai' | 'gemini', Adapter> = {
+const adapters: Record<'openai' | 'gemini' | 'anthropic', Adapter> = {
   openai: {
     dialect: openaiDialect,
     request: (fixture) => ({
@@ -62,9 +62,21 @@ const adapters: Record<'openai' | 'gemini', Adapter> = {
       body: loadFixture('gemini', `${fixture}.response.json`),
     }),
   },
+  anthropic: {
+    dialect: anthropicDialect,
+    request: (fixture) => ({
+      method: 'POST',
+      path: '/v1/messages',
+      body: loadFixture('anthropic', `${fixture}.request.json`),
+    }),
+    response: (fixture) => ({
+      status: 200,
+      body: loadFixture('anthropic', `${fixture}.response.json`),
+    }),
+  },
 };
 
-const NAMES = ['openai', 'gemini'] as const;
+const NAMES = ['openai', 'gemini', 'anthropic'] as const;
 const FIXTURES = ['simple', 'tool-roundtrip'] as const;
 
 /** Every from × to × case combination. */
@@ -108,9 +120,13 @@ describe('cross-dialect translation', () => {
       if (from === 'openai') {
         expect(body.object).toBe('chat.completion');
         expect(body.candidates).toBeUndefined();
-      } else {
+      } else if (from === 'gemini') {
         expect(body.candidates).toBeDefined();
         expect(body.object).toBeUndefined();
+      } else {
+        expect(body.type).toBe('message');
+        expect(body.object).toBeUndefined();
+        expect(body.candidates).toBeUndefined();
       }
     },
   );
@@ -134,12 +150,26 @@ describe('cross-dialect — the IR really is a pivot', () => {
       return;
     }
 
+    const fromAnthropic = anthropicDialect.decodeRequest(
+      adapters.anthropic.request('simple'),
+    );
+    if (fromAnthropic.operation !== 'responses.create') {
+      expect.unreachable('generation request');
+      return;
+    }
+
     // Everything agrees except the model id, which is genuinely different.
     expect(fromOpenAI.request.input).toEqual(fromGemini.request.input);
+    expect(fromOpenAI.request.input).toEqual(fromAnthropic.request.input);
     expect(fromOpenAI.request.instructions).toBe(fromGemini.request.instructions);
+    expect(fromOpenAI.request.instructions).toBe(fromAnthropic.request.instructions);
     expect(fromOpenAI.request.temperature).toBe(fromGemini.request.temperature);
+    expect(fromOpenAI.request.temperature).toBe(fromAnthropic.request.temperature);
     expect(fromOpenAI.request.max_output_tokens).toBe(
       fromGemini.request.max_output_tokens,
+    );
+    expect(fromOpenAI.request.max_output_tokens).toBe(
+      fromAnthropic.request.max_output_tokens,
     );
   });
 
@@ -377,7 +407,9 @@ describe('cross-dialect — text survives every route', () => {
       const text =
         from === 'openai'
           ? body.choices[0].message.content
-          : body.candidates[0].content.parts[0].text;
+          : from === 'gemini'
+            ? body.candidates[0].content.parts[0].text
+            : body.content[0].text;
       expect(text).toBe('Echo: Say hello in 3 words.');
     },
   );
@@ -387,7 +419,10 @@ describe('cross-dialect — text survives every route', () => {
 describe('cross-dialect — coverage', () => {
   it('runs all from × to × case combinations', () => {
     expect(matrix).toHaveLength(NAMES.length * NAMES.length * FIXTURES.length);
-    expect(matrix.filter((m) => m.from !== m.to)).toHaveLength(4);
+    // Every ordered pair of distinct dialects, once per fixture.
+    expect(matrix.filter((m) => m.from !== m.to)).toHaveLength(
+      NAMES.length * (NAMES.length - 1) * FIXTURES.length,
+    );
   });
 
   it('accepts a HelixRequest built by hand, with no dialect involved', () => {
@@ -580,5 +615,116 @@ describe('cross-dialect — reaching the Interactions surface', () => {
     expect(toGenerate.wire.path).toContain(':generateContent');
     // The prompt text survives both crossings.
     expect(JSON.stringify(toGenerate.wire.body)).toContain('Say hello in 3 words.');
+  });
+});
+
+describe('cross-dialect — Anthropic on either end', () => {
+  it('carries a tool call and its result from OpenAI to Anthropic', () => {
+    const decoded = openaiDialect.decodeRequest(
+      adapters.openai.request('tool-roundtrip'),
+    );
+    const { wire, warnings } = anthropicDialect.encodeRequest(decoded);
+    const body = wire.body as Record<string, any>;
+
+    // `parallel_tool_calls: true` is the default here and needs no field; the
+    // one thing to report is the `max_tokens` the OpenAI fixture never set.
+    expect(warnings.map((w) => w.param)).toEqual(['max_output_tokens']);
+    // The `tool` role is gone; the result is a tool_result block in a user turn,
+    // and the id came along because Anthropic correlates by id like OpenAI.
+    expect(body.messages[1]).toEqual({
+      role: 'assistant',
+      content: [
+        {
+          type: 'tool_use',
+          id: 'call_9RkT2mQ1',
+          name: 'get_weather',
+          input: { city: 'Paris', unit: 'celsius' },
+        },
+      ],
+    });
+    expect(body.messages[2]).toEqual({
+      role: 'user',
+      content: [
+        {
+          type: 'tool_result',
+          tool_use_id: 'call_9RkT2mQ1',
+          content: '{"temp":18,"conditions":"cloudy"}',
+        },
+      ],
+    });
+    expect(body.tools[0].input_schema).toEqual(
+      (adapters.openai.request('tool-roundtrip').body as any).tools[0].function.parameters,
+    );
+    expect(body.tool_choice).toEqual({ type: 'auto' });
+  });
+
+  it('carries a tool call and its result from Anthropic to Gemini, by name', () => {
+    const decoded = anthropicDialect.decodeRequest(
+      adapters.anthropic.request('tool-roundtrip'),
+    );
+    const { wire } = geminiDialect.encodeRequest(decoded);
+    const body = wire.body as Record<string, any>;
+
+    // Gemini has no ids; the name recovered at decode time is what it needs.
+    expect(body.contents[2].parts[0].functionResponse).toEqual({
+      name: 'get_weather',
+      response: { temp: 18, conditions: 'cloudy' },
+    });
+  });
+
+  it('returns a tool call from an Anthropic provider to an OpenAI client', () => {
+    const decoded = openaiDialect.decodeRequest(
+      adapters.openai.request('tool-roundtrip'),
+    );
+    const ir = anthropicDialect.decodeResponse(
+      adapters.anthropic.response('tool-roundtrip'),
+      decoded,
+    );
+    const body = openaiDialect.encodeResponse(ir, decoded).body as Record<string, any>;
+
+    expect(body.choices[0].finish_reason).toBe('tool_calls');
+    // Serialised, because OpenAI's wire form is a string. No original string
+    // existed, so key order follows the object.
+    expect(body.choices[0].message.tool_calls[0].function).toEqual({
+      name: 'get_weather',
+      arguments: '{"city":"Paris","unit":"celsius"}',
+    });
+  });
+
+  it('returns a refusal from an Anthropic provider to an OpenAI client, with words', () => {
+    // Anthropic puts the words in stop_details; OpenAI expects them in
+    // message.refusal. The IR's optional refusal part is what connects the two.
+    const decoded = openaiDialect.decodeRequest(adapters.openai.request('simple'));
+    const ir = anthropicDialect.decodeResponse(
+      adapters.anthropic.response('refusal'),
+      decoded,
+    );
+    const body = openaiDialect.encodeResponse(ir, decoded).body as Record<string, any>;
+
+    expect(body.choices[0].message.content).toBeNull();
+    expect(body.choices[0].message.refusal).toMatch(/Usage Policy/);
+    expect(body.choices[0].finish_reason).toBe('stop');
+  });
+
+  it('serves a Gemini safety block to an Anthropic client as a refusal', () => {
+    const decoded = anthropicDialect.decodeRequest(adapters.anthropic.request('simple'));
+    const ir = geminiDialect.decodeResponse(adapters.gemini.response('refusal'), decoded);
+    const body = anthropicDialect.encodeResponse(ir, decoded).body as Record<string, any>;
+
+    // content_filter and refusal are one stop reason on this wire.
+    expect(body.stop_reason).toBe('refusal');
+    expect(body.content).toEqual([]);
+  });
+
+  it('supplies the max_tokens Anthropic needs when a Gemini request had none', () => {
+    const decoded = geminiDialect.decodeRequest({
+      method: 'POST',
+      path: '/v1beta/models/claude-haiku-5-5:generateContent',
+      body: { contents: [{ role: 'user', parts: [{ text: 'hi' }] }] },
+    });
+    const { wire, warnings } = anthropicDialect.encodeRequest(decoded);
+
+    expect((wire.body as Record<string, unknown>).max_tokens).toBe(8192);
+    expect(warnings.map((w) => w.param)).toEqual(['max_output_tokens']);
   });
 });

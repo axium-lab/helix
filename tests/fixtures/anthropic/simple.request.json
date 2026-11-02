@@ -1,0 +1,9 @@
+{
+  "model": "claude-haiku-5-5",
+  "max_tokens": 100,
+  "system": "Be concise.",
+  "messages": [
+    { "role": "user", "content": "Say hello in 3 words." }
+  ],
+  "temperature": 0.5
+}

@@ -301,6 +301,7 @@ export async function* encodeResponsesStream(
 function fromFinishReason(reason: HelixFinishReason): string {
   switch (reason) {
     case 'max_tokens':
+    case 'context_window_exceeded':
       return 'length';
     case 'tool_use':
       return 'tool_calls';

@@ -123,6 +123,7 @@ export type HelixFinishReason =
   | 'tool_use'
   | 'content_filter'
   | 'refusal'
+  | 'context_window_exceeded'
   | 'error';
 
 /**

@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { openaiDialect, geminiDialect } from '../../src/dialects/index.js';
+import { openaiDialect, geminiDialect, anthropicDialect } from '../../src/dialects/index.js';
 import {
   OpenAICompatibleTransport,
   GeminiTransport,
+  AnthropicTransport,
   parseSse,
 } from '../../src/transports/index.js';
 import type { SseFrame } from '../../src/transports/index.js';
@@ -45,6 +46,83 @@ describe.skipIf(SKIP_MOCK)('SSE streaming against llm-mock', () => {
   const geminiTransport = new GeminiTransport({
     apiKey: MOCK.apiKey,
     baseUrl: MOCK.geminiBaseUrl,
+  });
+  const anthropicTransport = new AnthropicTransport({
+    apiKey: MOCK.apiKey,
+    baseUrl: MOCK.anthropicBaseUrl,
+  });
+
+  describe('anthropic', () => {
+    const op = () =>
+      anthropicDialect.decodeRequest({
+        method: 'POST',
+        path: '/v1/messages',
+        body: {
+          model: 'claude-haiku-5-5',
+          max_tokens: 32,
+          messages: [{ role: 'user', content: 'Say hello.' }],
+          stream: true,
+        },
+      });
+
+    it(
+      'streams named events from message_start to message_stop',
+      async () => {
+        const { wire } = anthropicDialect.encodeRequest(op());
+        const frames = await collectFrames(anthropicTransport.sendStream(wire));
+
+        // Named events — the reason SseFrame.event exists.
+        expect(frames[0]?.event).toBe('message_start');
+        expect(frames[frames.length - 1]?.event).toBe('message_stop');
+        expect(frames.every((f) => f.event !== undefined)).toBe(true);
+        // And the payload repeats the name.
+        for (const frame of frames) {
+          expect((JSON.parse(frame.data) as { type: string }).type).toBe(frame.event);
+        }
+      },
+      NETWORK_TIMEOUT_MS,
+    );
+
+    it(
+      'decodes to the same response the non-streaming call gives',
+      async () => {
+        const { wire } = anthropicDialect.encodeRequest(op());
+        const res = await eventsToResponse(
+          anthropicDialect.decodeStream(anthropicTransport.sendStream(wire), op()),
+          'anthropic',
+        );
+
+        expect(res.output_text).toContain('Say hello.');
+        expect(res.finish_reason).toBe('end_turn');
+        expect(res.status).toBe('completed');
+        expect(res.usage.input_tokens).toBeGreaterThan(0);
+        expect(res.usage.output_tokens).toBeGreaterThan(0);
+      },
+      NETWORK_TIMEOUT_MS,
+    );
+
+    it(
+      'streams through the SDK',
+      async () => {
+        const helix = new Helix({ transport: anthropicTransport });
+        const types: HelixEvent['type'][] = [];
+        let done: HelixEvent | undefined;
+        for await (const event of helix.responses.stream({
+          model: 'claude-haiku-5-5',
+          input: [{ role: 'user', content: [{ type: 'input_text', text: 'Say hello.' }] }],
+          max_output_tokens: 32,
+        })) {
+          types.push(event.type);
+          done = event;
+        }
+        expect(types[0]).toBe('response.start');
+        expect(done?.type).toBe('response.done');
+        if (done?.type === 'response.done') {
+          expect(done.response.output_text).toContain('Say hello.');
+        }
+      },
+      NETWORK_TIMEOUT_MS,
+    );
   });
 
   describe('openai', () => {

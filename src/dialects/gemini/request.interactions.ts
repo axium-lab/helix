@@ -804,8 +804,19 @@ function encodeGenerationConfig(
   if (request.stop !== undefined) config.stop_sequences = request.stop;
 
   if (request.reasoning?.effort !== undefined) {
-    // A direct match, unlike `generateContent`, which only speaks token budgets.
-    config.thinking_level = request.reasoning.effort;
+    const effort = request.reasoning.effort;
+    if (effort === 'xhigh' || effort === 'max') {
+      // `thinking_level` tops out at `high`; Anthropic's two levels above it clamp.
+      warn(
+        'lossy_conversion',
+        `Gemini has no '${effort}' thinking level; it was lowered to 'high'.`,
+        'reasoning.effort',
+      );
+      config.thinking_level = 'high';
+    } else {
+      // A direct match, unlike `generateContent`, which only speaks token budgets.
+      config.thinking_level = effort;
+    }
   }
   if (request.reasoning?.summary !== undefined) {
     config.thinking_summaries = request.reasoning.summary;

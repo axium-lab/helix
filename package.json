@@ -56,7 +56,7 @@
     "test:manual": "HELIX_MANUAL=1 vitest run"
   },
   "devDependencies": {
-    "@anthropic-ai/sdk": "^0.68.0",
+    "@anthropic-ai/sdk": "^1.3.0",
     "@google/genai": "^2.6.0",
     "@types/node": "^22.0.0",
     "openai": "^6.0.0",

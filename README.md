@@ -15,9 +15,9 @@ imported. The parent project, **Axium**, is what exposes HTTP.
 ## What works, and what does not
 
 The honest version. Every ✅ is exercised by the test suite, but **the suite is
-mostly unit and mock**. Only three endpoints have ever been called for real from
-these tests — OpenAI, Gemini and Gemini Enterprise, each with a handful of cheap
-calls — and that tier self-skips without credentials. Anything else marked ✅ is
+mostly unit and mock**. Only four endpoints have ever been called for real from
+these tests — OpenAI, Anthropic, Gemini and Gemini Enterprise, each with a
+handful of cheap calls — and that tier self-skips without credentials. Anything else marked ✅ is
 "the request we build looks right", which is weaker: the Azure Files rewrite was
 ✅ for two releases while returning 404 in practice (see `CHANGELOG.md`, 0.3.2).
 
@@ -29,7 +29,7 @@ A dialect is a wire format Helix can both read and write.
 |---|---|---|
 | **`openai`** | ✅ generation, streaming, models, files · ❌ **stored responses** | `/v1/chat/completions` and `/v1/responses` |
 | **`gemini`** | ✅ `generateContent` complete · ⚠️ Interactions with gaps | `generateContent` / `streamGenerateContent`, and the **Interactions API** |
-| **`anthropic`** | ❌ **not implemented** | — |
+| **`anthropic`** | ✅ generation, streaming, models, files · ❌ stored responses (the API has none) | `/v1/messages` |
 
 Two things the `openai` dialect does **not** do yet, both loud rather than silent:
 
@@ -68,9 +68,10 @@ directly onto `thinking_level`. Two things to know before switching:
   same-surface round trip through `passthrough` and are dropped with a warning
   when the target is another dialect.
 
-Anthropic is not started. `dialects.anthropic` does not exist and will not
-compile — the registry is typed as a partial record precisely so that a missing
-dialect is a compile error rather than an `undefined` at runtime.
+The `anthropic` dialect speaks the Messages API — the one wire format that
+reaches four endpoints (Anthropic itself, Claude in Microsoft Foundry, Claude on
+Vertex AI, Claude on Bedrock). Only the first has a transport today; see
+[Anthropic](#anthropic) for what the dialect does and does not carry.
 
 ### Endpoints
 
@@ -84,7 +85,7 @@ point of separating the two.
 | `OpenAICompatibleTransport` | `openai` | ✅ | ✅ | ⚠️ | ⚠️ | llm-mock |
 | `GeminiTransport` | `gemini` | ✅ | ✅ | ✅ | ✅ | llm-mock, and live (`responses.create`, translated request) |
 | `GeminiEnterpriseTransport` | `gemini` | ✅ | ✅ | ✅ | ⚠️ via Cloud Storage | llm-mock, and live (token, models URL, streaming, files) |
-| **Anthropic** | `anthropic` | ❌ **not implemented** | | | | |
+| `AnthropicTransport` | `anthropic` | ✅ | ✅ | ✅ | ✅ | llm-mock, and live (`responses.create`, streaming, translated request, models) |
 | **Bedrock** | `anthropic` | ❌ not planned | | | | |
 
 Authentication is a key on every transport except Gemini Enterprise, which does
@@ -102,19 +103,19 @@ doors, **three wire formats**. Everything is 3 dialects × N transports.
 | OpenAI-compatible (DeepSeek, Perplexity, Groq, Ollama, OpenRouter, vLLM…) | `openai`, partially | bearer key, or none | `OpenAICompatibleTransport` | ✅ generation; models and files vendor-dependent |
 | Azure OpenAI, deployments API | `openai` | `api-key` | `AzureTransport` | ✅ unit-tested only, never live |
 | Azure OpenAI / Foundry, v1 route | `openai` | key as bearer, or Entra ID | `OpenAICompatibleTransport` pointed at it | ⚠️ unverified; Entra ❌ |
-| Claude in Microsoft Foundry | `anthropic` | `x-api-key`, or Entra ID | — | ❌ dialect missing |
+| Claude in Microsoft Foundry | `anthropic` | `x-api-key`, or Entra ID | — | ❌ transport missing (phase 2) |
 | Gemini, AI Studio | `gemini` | `x-goog-api-key` | `GeminiTransport` | ✅ live-tested |
 | Gemini Enterprise (Vertex AI) | `gemini` | Google OAuth | `GeminiEnterpriseTransport` | ✅ live-tested |
-| Claude on Vertex AI | `anthropic`, Vertex URL layout | Google OAuth | — | ❌ dialect missing |
-| Anthropic, official | `anthropic` | `x-api-key` | — | ❌ dialect missing |
+| Claude on Vertex AI | `anthropic`, Vertex URL layout | Google OAuth | — | ❌ transport missing (phase 3) |
+| Anthropic, official | `anthropic` | bearer key, or `x-api-key` | `AnthropicTransport` | ✅ live-tested |
 | Claude on Bedrock | `anthropic`, Bedrock URL layout | AWS SigV4 | — | ❌ not planned |
 
 Two things this table says that the one above does not:
 
 - **The `anthropic` dialect opens four doors at once** — Anthropic itself, Claude
-  in Foundry, Claude on Vertex and Bedrock. For Vertex, half the transport already
-  exists: `GoogleAuth` is the same OAuth Gemini Enterprise uses. It is the piece
-  with the most return per line of code in the project.
+  in Foundry, Claude on Vertex and Bedrock. One is open; the next two are a
+  transport each. For Vertex, half of it already exists: `GoogleAuth` is the same
+  OAuth Gemini Enterprise uses.
 - **Vertex and Bedrock would be the third body-reading exception.** On both, the
   model goes in the URL rather than the body, and the body carries an
   `anthropic_version` field instead of the header. A transport would have to
@@ -141,14 +142,14 @@ on Helix's two axes:
 |---|---|---|---|
 | Azure OpenAI, deployments API | `/openai/deployments/{d}/…?api-version=` | `openai` | ✅ `AzureTransport` |
 | Azure OpenAI **v1** — the one Microsoft recommends; no `api-version`, model in the body; also serves DeepSeek, Grok, Llama, MAI | `/openai/v1/…` | `openai` | ⚠️ `OpenAICompatibleTransport` pointed at it, unverified (below) |
-| Claude in Microsoft Foundry | `/anthropic/v1/messages` | `anthropic` | ❌ no `anthropic` dialect, so no transport is possible |
+| Claude in Microsoft Foundry | `/anthropic/v1/messages` | `anthropic` | ❌ dialect ready, transport not written (phase 2) |
 | Foundry Models inference | `/models/…?api-version=` | its own | ❌ not planned — Microsoft itself redirects to `/openai/v1` |
 | Foundry Agent Service | `{project}/openai/v1/responses`, agents, threads | — | ❌ a different plane, not generation |
 
 There is no `FoundryTransport` because Foundry is not one wire format: a transport
 answers `dialect` with a single value, and these doors need two. The honest shape
 is one transport per door — `/openai/v1` with Entra ID is the one actually
-missing; `/anthropic` waits on the dialect.
+missing; `/anthropic` waits on a transport, now that the dialect exists.
 
 **What you can do with a Foundry resource right now**
 
@@ -170,7 +171,9 @@ missing; `/anthropic` waits on the dialect.
 
 - **Authenticate with Microsoft Entra ID.** Key only. That rules out resources
   with keys disabled and the Claude Mythos models, which accept Entra only.
-- **Call Claude.** The `/anthropic` door speaks Anthropic's Messages format.
+- **Call Claude.** The `/anthropic` door speaks the `anthropic` dialect, which
+  exists — but no transport points at a Foundry resource yet, and Claude there
+  may need Entra ID.
 - **Use Agent Service**, agents or threads.
 
 **Specifics of `AzureTransport`**
@@ -187,6 +190,53 @@ missing; `/anthropic` waits on the dialect.
 - `responses.get` / `.cancel` / `.delete` would 404 even once the `openai` dialect
   implements them: `/v1/responses/{id}` is not among the rewritten paths.
 - No live test exists. Everything above is "the URL we build looks right".
+
+#### Anthropic
+
+`AnthropicTransport` is as short as `OpenAITransport`: a bearer key, the base URL,
+and three optional headers. The dialect is where the decisions live.
+
+```ts
+new AnthropicTransport({
+  apiKey,
+  apiVersion?,   // overrides the `anthropic-version` the dialect writes
+  betas?,        // `anthropic-beta`, joined with commas
+  workspaceId?,  // `anthropic-workspace-id`, for a key not scoped to one workspace
+});
+```
+
+- **The dialect writes `anthropic-version: 2023-06-01`**, not the current
+  `2026-10-21`. On the newer version `temperature`, `top_p` and `top_k` are a 400
+  on every model, and a translated OpenAI or Gemini request routinely carries one.
+  Every endpoint the dialect reaches behaves the same on both versions. Set
+  `apiVersion` on the transport to opt in, and strip the three yourself.
+- **Current models reject sampling parameters anyway.** Measured 2026-11-02:
+  `claude-haiku-5-5` answers `400 "temperature is deprecated for this model"`
+  to a non-default value even on `2023-06-01`. The dialect sends what it was
+  given; that rule belongs to the model, and a caller targeting a Claude 5.x
+  model leaves them out. Older models (Haiku 4.5, Sonnet 4.6) still take them.
+- **`max_tokens` is required** and the IR's `max_output_tokens` is not. A request
+  without one goes out with `8192` and a `lossy_conversion` warning.
+- **`input_tokens` counts only uncached tokens** on this wire. The IR adds the
+  cache creation and cache read counts back in, so `input_tokens` means the same
+  thing it means on OpenAI and Gemini, and `cached_tokens` reports the reads.
+- **Thinking blocks round-trip with their `signature`**, and a
+  `redacted_thinking` block becomes a reasoning part with no `text` at all. A
+  reasoning part *without* a signature (one that came from OpenAI) is dropped
+  with a warning rather than sent, because Anthropic rejects it.
+- **A refusal has no text block.** When `stop_details.explanation` is present it
+  becomes an `OutputRefusal` part, so an OpenAI client still gets words.
+- **Two stop reasons had no IR word.** `model_context_window_exceeded` now has one
+  (`context_window_exceeded`); `pause_turn` decodes as `end_turn` with
+  `status: "incomplete"`, and the exact value is in `metadata.raw`.
+- **Files need no beta header on the real API** but llm-mock still demands
+  `files-api-2025-04-14`; the mock tier passes it through `betas`. Both list
+  envelopes decode. There is no `purpose` on this wire, so it is dropped with a
+  warning.
+- **Not carried:** server and Anthropic-defined tools (`web_search_*`,
+  `bash_*`, `code_execution_*`…), server tool result blocks, citations, per-block
+  `cache_control`, and the `anthropic-beta` header of an inbound request. All six
+  are listed at the bottom of `src/dialects/anthropic/index.ts`.
 
 ⚠️ **OpenAI-compatible vendors** (Groq, Ollama, OpenRouter, vLLM…) implement the
 generation surface reliably and the rest inconsistently. Declare what yours
@@ -235,7 +285,7 @@ not Storage.
 |---|---|
 | `responses.create` | ✅ |
 | `responses.stream` | ✅ decoding and encoding, in both directions |
-| `responses.get` / `cancel` / `delete` | ✅ Gemini Interactions only · ❌ `openai` dialect throws `server_error` |
+| `responses.get` / `cancel` / `delete` | ✅ Gemini Interactions only · ❌ `openai` dialect throws `server_error` · ❌ `anthropic` throws `invalid_request` (nothing is stored) |
 | `models.list` / `models.get` | ✅ |
 | `files.create` / `get` / `list` / `delete` | ✅ |
 | `test.connection` | ✅ |
@@ -361,7 +411,7 @@ npm run build         # tsup + the dist guard
 |---|---|---|---|
 | `test:unit` | fixtures on disk | **no** | dialects, the IR, pure logic |
 | `test:mock` | [llm-mock](https://github.com/axium-lab/llm-mock) | yes | transports, assembly, real wire shapes |
-| `test:integration` | OpenAI, Gemini, Gemini Enterprise — **not Azure** | yes | self-skips without credentials |
+| `test:integration` | OpenAI, Anthropic, Gemini, Gemini Enterprise — **not Azure** | yes | self-skips without credentials |
 | `test:manual` | real providers | yes | a scratchpad, not a check — **excluded from `npm test` and from CI** |
 
 The manual tier is a **mode, not a directory in the run**: `HELIX_MANUAL=1` makes

@@ -1,0 +1,19 @@
+{
+  "id": "msg_bc4b412fc32a1316ddc9d48c",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-haiku-5-5",
+  "content": [
+    {
+      "type": "text",
+      "text": "Echo: Say hello in 3 words.",
+      "citations": null
+    }
+  ],
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "usage": {
+    "input_tokens": 9,
+    "output_tokens": 7
+  }
+}

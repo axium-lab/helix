@@ -236,6 +236,8 @@ function fromFinishReason(
 
   switch (reason) {
     case 'max_tokens':
+    // The nearest thing this surface has to "the context ran out".
+    case 'context_window_exceeded':
       return 'length';
     case 'content_filter':
       return 'content_filter';

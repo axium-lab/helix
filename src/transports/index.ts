@@ -11,7 +11,7 @@
  * The root holds what every endpoint shares: the contract (`transport.ts`), the
  * base class (`base.ts`), the only `fetch` in the package (`http.ts`) and SSE
  * framing (`sse.ts`). Each vendor then gets a folder — `openai/`, `azure/`,
- * `google/` — holding its endpoints together with whatever else that vendor
+ * `google/`, `anthropic/` — holding its endpoints together with whatever else that vendor
  * needs: its own auth (`google/auth.ts`) or a files emulation
  * (`google/enterprise-files.ts`). Grouped by vendor rather than by dialect
  * because a vendor can serve several dialects (Gemini Enterprise also hosts
@@ -32,6 +32,8 @@ import { AzureTransport } from './azure/azure.js';
 import type { AzureTransportConfig } from './azure/azure.js';
 import { GeminiEnterpriseTransport } from './google/enterprise.js';
 import type { GeminiEnterpriseTransportConfig } from './google/enterprise.js';
+import { AnthropicTransport } from './anthropic/anthropic.js';
+import type { AnthropicTransportConfig } from './anthropic/anthropic.js';
 
 export type { Transport } from './transport.js';
 export { HttpTransport } from './base.js';
@@ -43,6 +45,7 @@ export {
   GeminiTransport,
   AzureTransport,
   GeminiEnterpriseTransport,
+  AnthropicTransport,
 };
 export type {
   OpenAITransportConfig,
@@ -50,6 +53,7 @@ export type {
   GeminiTransportConfig,
   AzureTransportConfig,
   GeminiEnterpriseTransportConfig,
+  AnthropicTransportConfig,
 };
 
 /**
@@ -80,4 +84,5 @@ export const transports = {
   azure: (config: AzureTransportConfig) => new AzureTransport(config),
   geminiEnterprise: (config: GeminiEnterpriseTransportConfig) =>
     new GeminiEnterpriseTransport(config),
+  anthropic: (config: AnthropicTransportConfig) => new AnthropicTransport(config),
 } as const;

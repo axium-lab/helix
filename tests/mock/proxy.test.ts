@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { openaiDialect, geminiDialect } from '../../src/dialects/index.js';
+import { openaiDialect, geminiDialect, anthropicDialect } from '../../src/dialects/index.js';
 import {
   OpenAICompatibleTransport,
   GeminiTransport,
+  AnthropicTransport,
 } from '../../src/transports/index.js';
 import { isHelixError } from '../../src/core/index.js';
 import type { WireRequest, WireResponse } from '../../src/core/index.js';
@@ -26,6 +27,85 @@ describe.skipIf(SKIP_MOCK)('proxying over real HTTP', () => {
     baseUrl: MOCK.openaiBaseUrl,
     apiKey: MOCK.apiKey,
   });
+  const anthropicTransport = new AnthropicTransport({
+    apiKey: MOCK.apiKey,
+    baseUrl: MOCK.anthropicBaseUrl,
+  });
+
+  it(
+    'serves an OpenAI client from an Anthropic provider',
+    async () => {
+      const inbound: WireRequest = {
+        method: 'POST',
+        path: '/v1/chat/completions',
+        body: loadFixture('openai', 'simple.request.json'),
+      };
+
+      const decoded = openaiDialect.decodeRequest(inbound);
+      const { wire, warnings } = anthropicDialect.encodeRequest(decoded);
+      const upstream = await anthropicTransport.send(wire);
+      const ir = anthropicDialect.decodeResponse(upstream, decoded);
+      const outbound = openaiDialect.encodeResponse(ir, decoded);
+
+      // The fixture sets max_tokens, so nothing had to be supplied.
+      expect(warnings).toEqual([]);
+      expect(upstream.status).toBe(200);
+
+      const body = outbound.body as Record<string, any>;
+      expect(body.object).toBe('chat.completion');
+      expect(body.choices[0].finish_reason).toBe('stop');
+      expect(body.choices[0].message.content).toContain('Say hello in 3 words.');
+      expect(body.usage.prompt_tokens).toBeGreaterThan(0);
+    },
+    NETWORK_TIMEOUT_MS,
+  );
+
+  it(
+    'serves an Anthropic client from an OpenAI provider',
+    async () => {
+      const inbound: WireRequest = {
+        method: 'POST',
+        path: '/v1/messages',
+        body: loadFixture('anthropic', 'simple.request.json'),
+      };
+
+      const decoded = anthropicDialect.decodeRequest(inbound);
+      const { wire } = openaiDialect.encodeRequest(decoded);
+      const upstream = await openaiTransport.send(wire);
+      const ir = openaiDialect.decodeResponse(upstream, decoded);
+      const outbound = anthropicDialect.encodeResponse(ir, decoded);
+
+      const body = outbound.body as Record<string, any>;
+      expect(body.type).toBe('message');
+      expect(body.role).toBe('assistant');
+      expect(body.stop_reason).toBe('end_turn');
+      expect(body.content[0].text).toContain('Say hello in 3 words.');
+      expect(body.usage.input_tokens).toBeGreaterThan(0);
+    },
+    NETWORK_TIMEOUT_MS,
+  );
+
+  it(
+    'serves an Anthropic client from a Gemini provider',
+    async () => {
+      const inbound: WireRequest = {
+        method: 'POST',
+        path: '/v1/messages',
+        body: loadFixture('anthropic', 'simple.request.json'),
+      };
+
+      const decoded = anthropicDialect.decodeRequest(inbound);
+      const { wire } = geminiDialect.encodeRequest(decoded);
+      const upstream = await geminiTransport.send(wire);
+      const ir = geminiDialect.decodeResponse(upstream, decoded);
+      const outbound = anthropicDialect.encodeResponse(ir, decoded);
+
+      const body = outbound.body as Record<string, any>;
+      expect(body.type).toBe('message');
+      expect(body.content[0].text).toContain('Say hello in 3 words.');
+    },
+    NETWORK_TIMEOUT_MS,
+  );
 
   it(
     'serves an OpenAI client from a Gemini provider',

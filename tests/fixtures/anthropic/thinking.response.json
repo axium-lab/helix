@@ -1,0 +1,24 @@
+{
+  "id": "msg_01Th1nk1ngBl0ck",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-opus-5-5",
+  "content": [
+    {
+      "type": "thinking",
+      "thinking": "The user wants the GCD of 1071 and 462; Euclid's algorithm gives 21.",
+      "signature": "EqQBCgIYAhIM1gbcDa9GJwZA2b3hGgxBdjrkzLoky3dl1pkiMOYds"
+    },
+    { "type": "text", "text": "The GCD is 21." }
+  ],
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "stop_details": null,
+  "usage": {
+    "input_tokens": 40,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "output_tokens": 60,
+    "output_tokens_details": { "thinking_tokens": 45 }
+  }
+}

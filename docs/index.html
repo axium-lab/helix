@@ -177,13 +177,13 @@ console.<span class="tok-fn">log</span>(res.output_text);</code></pre>
         <tbody>
           <tr><td><code>openai</code></td><td><span class="badge ok">✅ Complete</span></td><td><code>/v1/chat/completions</code> and <code>/v1/responses</code></td></tr>
           <tr><td><code>gemini</code></td><td><span class="badge ok">✅ Complete</span></td><td><code>generateContent</code> and <code>streamGenerateContent</code></td></tr>
-          <tr><td><code>anthropic</code></td><td><span class="badge no">❌ Not implemented</span></td><td><span class="dash">—</span></td></tr>
+          <tr><td><code>anthropic</code></td><td><span class="badge ok">✅ Complete</span></td><td><code>/v1/messages</code></td></tr>
         </tbody>
       </table>
       <div class="callout">
-        Anthropic is not started. <code>dialects.anthropic</code> does not exist and <strong>will not compile</strong> —
-        the registry is typed as a partial record precisely so that a missing dialect is a compile error rather
-        than an <code>undefined</code> at runtime.
+        The <code>anthropic</code> dialect reaches four endpoints — Anthropic itself, Claude in Microsoft Foundry,
+        Claude on Vertex AI and Claude on Bedrock. Only the first has a transport today. The registry is now a complete
+        <code>Record</code>, so a missing dialect is a compile error rather than an <code>undefined</code> at runtime.
       </div>
 
       <h3>Endpoints</h3>
@@ -196,7 +196,8 @@ console.<span class="tok-fn">log</span>(res.output_text);</code></pre>
           <tr><td><code>OpenAICompatibleTransport</code></td><td><code>openai</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge warn">⚠️</span></td><td><span class="badge warn">⚠️</span></td></tr>
           <tr><td><code>GeminiTransport</code></td><td><code>gemini</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td></tr>
           <tr><td><code>GeminiEnterpriseTransport</code></td><td><code>gemini</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge warn">⚠️ via Cloud Storage</span></td></tr>
-          <tr><td>Anthropic</td><td><code>anthropic</code></td><td colspan="4"><span class="badge no">❌ Not implemented</span></td></tr>
+          <tr><td><code>AnthropicTransport</code></td><td><code>anthropic</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td></tr>
+          <tr><td>Claude in Foundry / on Vertex</td><td><code>anthropic</code></td><td colspan="4"><span class="badge soon">Dialect ready, transport pending</span></td></tr>
           <tr><td>Bedrock</td><td><code>anthropic</code></td><td colspan="4"><span class="badge soon">Not planned</span></td></tr>
         </tbody>
       </table>

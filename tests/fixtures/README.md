@@ -24,6 +24,11 @@ cross-dialect test table-driven (`from × to × case`).
 | `interactions-tool-roundtrip.*` | hand-written to spec — llm-mock ignores `tools` |
 | `gemini-enterprise-models-list.response.json` | **captured** from llm-mock (`/gemini-enterprise`) |
 | `gemini-enterprise-model-get.response.json` | **captured** from llm-mock (`/gemini-enterprise`) |
+| `anthropic/simple.response.json` | **captured** from llm-mock (`/anthropic/v1`) |
+| `anthropic/models-list.response.json` | **captured** from llm-mock |
+| `anthropic/auth-error.response.json` | **captured** from llm-mock (401 with `sk-mock-invalid`) |
+| `anthropic/stream.sse.txt` | **captured** from llm-mock |
+| `anthropic/tool-roundtrip.*`, `truncated`, `refusal`, `rate-limit`, `thinking` | hand-written to spec — llm-mock ignores `tools` and `max_tokens`, and has no thinking or refusal |
 
 The `gemini-enterprise-` prefix marks payloads from the **other endpoint** serving this same
 dialect, not another surface. Generation and streaming need no such files: Gemini Enterprise
@@ -91,6 +96,13 @@ naive design breaks.
    Note `total_tool_use_tokens` / `toolUsePromptTokenCount`: Google counts it as
    input, and on `generateContent` it is an addend of the total rather than a slice
    of the prompt count.
+
+Anthropic adds a few of its own, each resolved in `src/dialects/anthropic/` and
+covered by `tests/unit/dialects/anthropic/`: `max_tokens` is required; `input_tokens`
+excludes cached tokens; tool arguments are an object (like Gemini) but results
+correlate by id (like OpenAI); thinking blocks carry a `signature` that must be
+replayed; a refusal is a stop reason with `stop_details` and no content; and the
+`tool_choice` object also carries `disable_parallel_tool_use`.
 
 Also worth noting: truncation is `"length"` on OpenAI and `"MAX_TOKENS"` on Gemini,
 and Gemini's refusal fixture has a candidate with **no `content` key whatsoever** —

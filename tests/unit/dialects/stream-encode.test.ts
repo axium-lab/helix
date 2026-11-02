@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { openaiDialect, geminiDialect } from '../../../src/dialects/index.js';
+import { openaiDialect, geminiDialect, anthropicDialect } from '../../../src/dialects/index.js';
 import { eventsToResponse, parseSse } from '../../../src/index.js';
 import type {
   DecodedRequest,
@@ -41,6 +41,18 @@ const geminiOp = (): DecodedRequest =>
     body: { contents: [{ role: 'user', parts: [{ text: 'hi' }] }] },
   });
 
+const anthropicOp = (): DecodedRequest =>
+  anthropicDialect.decodeRequest({
+    method: 'POST',
+    path: '/v1/messages',
+    body: {
+      model: 'claude-haiku-5-5',
+      max_tokens: 16,
+      messages: [{ role: 'user', content: 'hi' }],
+      stream: true,
+    },
+  });
+
 /** Collects encoded bytes back into a single stream for re-decoding. */
 async function toStream(
   bytes: AsyncIterable<Uint8Array>,
@@ -79,6 +91,7 @@ describe('streaming round trip', () => {
       openaiDialect,
     ],
     ['gemini', 'gemini', 'stream.sse.txt', geminiOp, geminiDialect],
+    ['anthropic', 'anthropic', 'stream.sse.txt', anthropicOp, anthropicDialect],
   ] as const)(
     '%s: decode → encode → decode preserves the answer',
     async (_label, dir, fixture, makeOp, dialect) => {
@@ -360,5 +373,112 @@ describe('cross-dialect streaming', () => {
     expect(call.name).toBe('f');
     expect(call.arguments).toEqual({ a: 1 });
     expect(final.finish_reason).toBe('tool_use');
+  });
+});
+
+describe('anthropic encoding', () => {
+  it('emits the six named events with one message_delta carrying stop reason and usage', async () => {
+    const events: { event: string | undefined; payload: Record<string, any> }[] = [];
+    for await (const frame of parseSse(
+      anthropicDialect.encodeStream(
+        anthropicDialect.decodeStream(sseFixture('anthropic', 'stream.sse.txt'), anthropicOp()),
+        anthropicOp(),
+      ),
+    )) {
+      events.push({ event: frame.event, payload: JSON.parse(frame.data) });
+    }
+
+    expect(events.map((e) => e.event)).toEqual([
+      'message_start',
+      'content_block_start',
+      'content_block_delta',
+      'content_block_delta',
+      'content_block_delta',
+      'content_block_delta',
+      'content_block_stop',
+      'message_delta',
+      'message_stop',
+    ]);
+    // The payload repeats the event name, as Anthropic's does.
+    expect(events.every((e) => e.event === e.payload.type)).toBe(true);
+
+    const delta = events.find((e) => e.event === 'message_delta')?.payload;
+    expect(delta?.delta.stop_reason).toBe('end_turn');
+    expect(delta?.usage.output_tokens).toBe(7);
+    expect(delta?.usage.input_tokens).toBe(9);
+  });
+
+  it('serves an OpenAI chat stream to an Anthropic client', async () => {
+    // The provider's chunks have no block boundaries; the client's protocol needs
+    // them. The IR synthesises them in between.
+    const bytes = anthropicDialect.encodeStream(
+      openaiDialect.decodeStream(sseFixture('openai', 'chat-stream.sse.txt'), chatOp()),
+      anthropicOp(),
+    );
+    const res = await eventsToResponse(
+      anthropicDialect.decodeStream(bytes, anthropicOp()),
+      'anthropic',
+    );
+    expect(res.output_text).toContain('Say hello in three words');
+    expect(res.finish_reason).toBe('end_turn');
+  });
+
+  it('streams tool arguments as input_json_delta fragments', async () => {
+    const TOOL_EVENTS = async function* (): AsyncIterable<HelixEvent> {
+      yield { type: 'response.start', id: 'msg_1', model: 'm', created_at: null };
+      yield {
+        type: 'content.start',
+        output_index: 0,
+        content_index: 0,
+        part: { type: 'tool_call', id: 'call_1', name: 'get_weather', arguments: {} },
+      };
+      for (const partial of ['{"city"', ':"Paris"}']) {
+        yield {
+          type: 'content.delta',
+          output_index: 0,
+          content_index: 0,
+          delta: { type: 'tool_arguments', partial },
+        };
+      }
+      yield { type: 'content.stop', output_index: 0, content_index: 0 };
+      yield { type: 'response.delta', finish_reason: 'tool_use' };
+    };
+
+    const frames = (await frameData(anthropicDialect.encodeStream(TOOL_EVENTS(), anthropicOp()))).map(
+      (f) => JSON.parse(f) as Record<string, any>,
+    );
+
+    expect(frames[1]?.content_block).toEqual({ type: 'tool_use', id: 'call_1', name: 'get_weather', input: {} });
+    expect(frames.filter((f) => f.delta?.type === 'input_json_delta').map((f) => f.delta.partial_json))
+      .toEqual(['{"city"', ':"Paris"}']);
+    // No terminal event without response.done: the stream just ends, like a
+    // dropped connection would — the one case this encoder cannot improve on.
+    expect(frames.some((f) => f.type === 'message_stop')).toBe(false);
+  });
+
+  it('emits a native error event in-band when a stream fails', async () => {
+    async function* failing(): AsyncIterable<HelixEvent> {
+      yield { type: 'response.start', id: 'x', model: 'm', created_at: null };
+      yield {
+        type: 'error',
+        error: new (await import('../../../src/core/index.js')).HelixError({
+          category: 'server_error',
+          message: 'upstream died',
+          provider: 'gemini',
+          httpStatus: 529,
+        }),
+      };
+    }
+
+    const frames: { event?: string; data: string }[] = [];
+    for await (const frame of parseSse(anthropicDialect.encodeStream(failing(), anthropicOp()))) {
+      frames.push(frame);
+    }
+    const last = frames[frames.length - 1];
+    expect(last?.event).toBe('error');
+    expect(JSON.parse(last?.data ?? '{}')).toEqual({
+      type: 'error',
+      error: { type: 'overloaded_error', message: 'upstream died' },
+    });
   });
 });

@@ -4,6 +4,7 @@ import {
   decodeInteractionUsage,
   decodeChatUsage,
   decodeResponsesUsage,
+  decodeMessagesUsage,
 } from '../../../src/dialects/index.js';
 import { loadFixture } from '../../helpers/fixtures.js';
 
@@ -24,6 +25,7 @@ const MAPPERS = [
   ['decodeInteractionUsage', decodeInteractionUsage],
   ['decodeChatUsage', decodeChatUsage],
   ['decodeResponsesUsage', decodeResponsesUsage],
+  ['decodeMessagesUsage', decodeMessagesUsage],
 ] as const;
 
 describe('usage mappers — absence is not zero', () => {
@@ -239,5 +241,49 @@ describe('usage mappers — four vocabularies, one shape', () => {
       output_tokens: 4,
       total_tokens: 6,
     });
+  });
+});
+
+describe('usage mappers — anthropic', () => {
+  it('reads the captured message usage', () => {
+    const wire = loadFixture('anthropic', 'simple.response.json');
+
+    expect(decodeMessagesUsage(wire.usage)).toEqual({
+      input_tokens: 9,
+      output_tokens: 7,
+      total_tokens: 16,
+    });
+  });
+
+  it('adds the cache counts into input_tokens, since the wire reports only the uncached slice', () => {
+    // Documented: total input = input_tokens + cache_creation + cache_read. The
+    // IR's input_tokens is that total, as it is on the other providers, and the
+    // cache reads become the cached slice of it.
+    expect(
+      decodeMessagesUsage({
+        input_tokens: 50,
+        cache_creation_input_tokens: 2000,
+        cache_read_input_tokens: 3000,
+        output_tokens: 10,
+        output_tokens_details: { thinking_tokens: 4 },
+      }),
+    ).toEqual({
+      input_tokens: 5050,
+      output_tokens: 10,
+      total_tokens: 5060,
+      input_tokens_details: { cached_tokens: 3000 },
+      output_tokens_details: { reasoning_tokens: 4 },
+    });
+  });
+
+  it('reads a message_delta usage, where the fields are nullable', () => {
+    expect(
+      decodeMessagesUsage({
+        input_tokens: null,
+        cache_creation_input_tokens: null,
+        cache_read_input_tokens: null,
+        output_tokens: 89,
+      }),
+    ).toEqual({ input_tokens: 0, output_tokens: 89, total_tokens: 89 });
   });
 });

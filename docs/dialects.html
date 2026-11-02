@@ -68,11 +68,11 @@
 <pre><code><span class="tok-key">import</span> { dialects } <span class="tok-key">from</span> <span class="tok-str">'@axium-lab/helix/dialects'</span>;
 
 dialects.openai   <span class="tok-com">// ✅ /v1/chat/completions and /v1/responses</span>
-dialects.gemini   <span class="tok-com">// ✅ generateContent and streamGenerateContent</span>
-dialects.anthropic <span class="tok-com">// ❌ does not exist — this line does not compile</span></code></pre>
+dialects.gemini   <span class="tok-com">// ✅ generateContent and the Interactions API</span>
+dialects.anthropic <span class="tok-com">// ✅ /v1/messages</span></code></pre>
       <div class="callout">
-        The registry is typed as a <strong>partial record</strong> precisely so that reaching for a missing dialect
-        is a <strong>compile error</strong> rather than an <code>undefined</code> at runtime.
+        The registry is a complete <code>Record&lt;DialectName, Dialect&gt;</code>: a dialect that is declared in the
+        type but missing from the object is a <strong>compile error</strong> rather than an <code>undefined</code> at runtime.
       </div>
       <p><code>@axium-lab/helix/dialects</code> is the better import for a proxy: it avoids pulling in the SDK facade.</p>
     </section>
@@ -125,7 +125,8 @@ dialects.anthropic <span class="tok-com">// ❌ does not exist — this line doe
           <tr><td><code>openai.chat</code></td><td><code>POST /v1/chat/completions</code> — what virtually every client uses today</td></tr>
           <tr><td><code>openai.responses</code></td><td><code>POST /v1/responses</code> — OpenAI's newer surface</td></tr>
           <tr><td><code>gemini.generate</code></td><td><code>POST /v1beta/models/{model}:generateContent</code></td></tr>
-          <tr><td><code>anthropic.messages</code></td><td><code>POST /v1/messages</code> <span class="badge no">not implemented</span></td></tr>
+          <tr><td><code>gemini.interactions</code></td><td><code>POST /v1beta/interactions</code> — Google's recommended surface, opt-in</td></tr>
+          <tr><td><code>anthropic.messages</code></td><td><code>POST /v1/messages</code> — the one surface, reached by four endpoints</td></tr>
         </tbody>
       </table>
       <div class="callout">

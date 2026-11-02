@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { openaiDialect, geminiDialect } from '../../../src/dialects/index.js';
+import { openaiDialect, geminiDialect, anthropicDialect } from '../../../src/dialects/index.js';
 import { expectOperation } from '../../../src/core/index.js';
 import type { DecodedRequest, ModelInfo } from '../../../src/core/index.js';
 import { loadFixture } from '../../helpers/fixtures.js';
@@ -299,5 +299,75 @@ describe('models — cross-dialect', () => {
     // A fabricated context window would have a client sizing prompts against a lie.
     expect(body.models[0].inputTokenLimit).toBeUndefined();
     expect(body.models[0].displayName).toBeUndefined();
+  });
+});
+
+describe('models — the Anthropic catalogue, the richest of the three', () => {
+  const listOp: DecodedRequest = anthropicDialect.decodeRequest({ method: 'GET', path: '/v1/models' });
+  const models = (): ModelInfo[] =>
+    expectOperation(
+      anthropicDialect.decodeResponse(
+        { status: 200, body: loadFixture('anthropic', 'models-list.response.json') },
+        listOp,
+      ),
+      'models.list',
+    ).models;
+
+  it('reports a name, a timestamp and both limits', () => {
+    const first = models()[0];
+    expect(first?.id).toBe('claude-fable-5');
+    expect(first?.display_name).toBe('Claude Fable 5');
+    expect(first?.created_at).toBe(Date.parse('2026-06-24T00:00:00Z') / 1000);
+    expect(first?.context_window).toBe(1_000_000);
+    expect(first?.max_output_tokens).toBe(128_000);
+    expect(first?.owned_by).toBe('anthropic');
+  });
+
+  it('keeps the capability tree in the untouched entry', () => {
+    const raw = models()[0]?.metadata?.raw as Record<string, any>;
+    expect(raw.capabilities.thinking.types.adaptive.supported).toBe(true);
+  });
+
+  it('decodes a single model', () => {
+    const wire = loadFixture('anthropic', 'models-list.response.json');
+    const model = expectOperation(
+      anthropicDialect.decodeResponse(
+        { status: 200, body: wire.data[1] },
+        anthropicDialect.decodeRequest({ method: 'GET', path: '/v1/models/claude-opus-5' }),
+      ),
+      'models.get',
+    ).model;
+    expect(model.id).toBe('claude-opus-5');
+  });
+
+  it('survives decode → encode, with the paging envelope', () => {
+    const wire = loadFixture('anthropic', 'models-list.response.json');
+    const body = anthropicDialect.encodeResponse(
+      { operation: 'models.list', models: models() },
+      listOp,
+    ).body as Record<string, any>;
+
+    expect(body.has_more).toBe(false);
+    expect(body.first_id).toBe(wire.data[0].id);
+    expect(body.last_id).toBe(wire.data[wire.data.length - 1].id);
+    expect(body.data[0]).toEqual({
+      type: 'model',
+      id: wire.data[0].id,
+      display_name: wire.data[0].display_name,
+      created_at: '2026-06-24T00:00:00.000Z',
+      max_input_tokens: wire.data[0].max_input_tokens,
+      max_tokens: wire.data[0].max_tokens,
+    });
+  });
+
+  it('writes an OpenAI model in the Anthropic shape, inventing nothing', () => {
+    const body = anthropicDialect.encodeResponse(
+      { operation: 'models.list', models: decodeList('openai') },
+      listOp,
+    ).body as Record<string, any>;
+
+    // The id stands in for the name; no limits are claimed.
+    expect(body.data[0].display_name).toBe(body.data[0].id);
+    expect(body.data[0].max_input_tokens).toBeUndefined();
   });
 });

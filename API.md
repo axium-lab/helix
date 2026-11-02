@@ -123,12 +123,17 @@ new OpenAICompatibleTransport({ baseUrl, apiKey?, capabilities? })
 new GeminiEnterpriseTransport({ projectId, location, baseUrl?, publisher?,
                                 apiVersion?, bucketUri?,
                                 credentials? | accessToken? | getAccessToken? })
+new AnthropicTransport({ apiKey, baseUrl?, apiVersion?, betas?, workspaceId? })
 ```
 
 All accept `timeoutMs` and `fetchImpl`. Equivalent factories exist as
 `transports.openai(config)` and so on.
 
-**Not implemented:** `AnthropicTransport`.
+`AnthropicTransport` sends the key as `Authorization: Bearer`, strips any
+`authorization` or `x-api-key` that arrived on the envelope, and reports
+`capabilities.responseState: false`. `apiVersion` overrides the
+`anthropic-version` header the dialect writes (`2023-06-01`); `betas` becomes
+`anthropic-beta`; `workspaceId` becomes `anthropic-workspace-id`.
 
 ### `GeminiEnterpriseTransport` in detail
 
@@ -176,11 +181,13 @@ because there is no `WireResponse` to return.
 ```ts
 import { dialects } from '@axium-lab/helix';
 
-dialects.openai   // ✅
-dialects.gemini   // ✅
-// dialects.anthropic — does not exist; the registry is a partial record, so this
-// is a compile error rather than an undefined at runtime.
+dialects.openai     // ✅ two surfaces
+dialects.gemini     // ✅ two surfaces
+dialects.anthropic  // ✅ one surface, `anthropic.messages`
 ```
+
+The registry is a complete `Record<DialectName, Dialect>`, so a missing entry is
+a compile error rather than an `undefined` at runtime.
 
 ```ts
 interface Dialect {
@@ -314,6 +321,7 @@ function decodeGenerateUsage(raw: unknown): HelixUsage | undefined;     // usage
 function decodeInteractionUsage(raw: unknown): HelixUsage | undefined;  // total_* names
 function decodeChatUsage(raw: unknown): HelixUsage | undefined;         // prompt/completion
 function decodeResponsesUsage(raw: unknown): HelixUsage | undefined;    // already IR names
+function decodeMessagesUsage(raw: unknown): HelixUsage | undefined;     // adds the cache counts in
 ```
 
 Vocabulary translation on its own, for a caller that has the provider's usage
@@ -513,9 +521,11 @@ may already have rendered half an answer, and throwing would discard that contex
 // values — classes and functions, not types
 Helix, Responses, Files, Models, Test
 HttpTransport, OpenAITransport, OpenAICompatibleTransport
-GeminiTransport, GeminiEnterpriseTransport, AzureTransport, transports, GoogleAuth
-dialects, openaiDialect, geminiDialect
+GeminiTransport, GeminiEnterpriseTransport, AzureTransport, AnthropicTransport
+transports, GoogleAuth
+dialects, openaiDialect, geminiDialect, anthropicDialect
 decodeGenerateUsage, decodeInteractionUsage, decodeChatUsage, decodeResponsesUsage
+decodeMessagesUsage
 ResponseAccumulator, eventsToResponse, emptyUsage
 HelixError, isHelixError, defaultStatusFor, expectOperation
 HelixObject, FULL_CAPABILITIES, normalizeHeaders, isMultipartBody

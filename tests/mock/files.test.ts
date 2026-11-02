@@ -3,6 +3,7 @@ import { Helix } from '../../src/sdk/index.js';
 import {
   OpenAICompatibleTransport,
   GeminiTransport,
+  AnthropicTransport,
 } from '../../src/transports/index.js';
 import { openaiDialect, geminiDialect } from '../../src/dialects/index.js';
 import { expectOperation } from '../../src/core/index.js';
@@ -38,6 +39,63 @@ describe.skipIf(SKIP_MOCK)('files against llm-mock', () => {
         baseUrl: MOCK.geminiBaseUrl,
       }),
     });
+
+  /**
+   * llm-mock still gates Files behind the legacy beta header (the real API no
+   * longer needs it), which is exactly what `betas` on the transport is for.
+   */
+  const anthropicHelix = () =>
+    new Helix({
+      transport: new AnthropicTransport({
+        apiKey: MOCK.apiKey,
+        baseUrl: MOCK.anthropicBaseUrl,
+        betas: ['files-api-2025-04-14'],
+      }),
+    });
+
+  describe('anthropic', () => {
+    it(
+      'uploads with a single multipart request',
+      async () => {
+        const file = await anthropicHelix().files.create({
+          file: CONTENT,
+          filename: 'note.txt',
+          mime_type: 'text/plain',
+        });
+
+        expect(file.object).toBe('file');
+        expect(file.id).toMatch(/^file_/);
+        expect(file.filename).toBe('note.txt');
+        expect(file.bytes).toBe(CONTENT.byteLength);
+        expect(file.mime_type).toBe('text/plain');
+        expect(file.status).toBe('ready');
+        // No purpose on this wire.
+        expect(file.purpose).toBeUndefined();
+      },
+      NETWORK_TIMEOUT_MS,
+    );
+
+    it(
+      'lists, gets and deletes',
+      async () => {
+        const helix = anthropicHelix();
+        const files = await helix.files.list();
+        expect(files.length).toBeGreaterThan(0);
+        expect(files.every((f) => f.object === 'file')).toBe(true);
+
+        const first = files[0];
+        if (!first) throw new Error('no files');
+        const got = await helix.files.get(first.id);
+        expect(got.id).toBe(first.id);
+
+        await expect(helix.files.delete(first.id)).resolves.toEqual({
+          id: first.id,
+          deleted: true,
+        });
+      },
+      NETWORK_TIMEOUT_MS,
+    );
+  });
 
   describe('openai', () => {
     it(

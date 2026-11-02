@@ -218,8 +218,12 @@ export interface HelixRequest {
      * `minimal` is here for Gemini's `thinking_level`, whose lowest setting is
      * "little to no thinking" rather than "off" — distinct from omitting the
      * field, and not expressible by `low`.
+     *
+     * `xhigh` and `max` are Anthropic's `output_config.effort` levels above
+     * `high`. A dialect whose ladder stops at `high` clamps them down with a
+     * `lossy_conversion` warning rather than dropping the field.
      */
-    effort?: 'minimal' | 'low' | 'medium' | 'high';
+    effort?: 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
     max_tokens?: number;
     /** Gemini's `thinking_summaries`: whether to return thought summaries. */
     summary?: 'auto' | 'none';

@@ -66,7 +66,7 @@
   <main>
     <section id="available">
       <h2>What ships</h2>
-      <p class="section-sub">Four today. Each states which dialect it speaks — the single field that pairs a courier with a translator.</p>
+      <p class="section-sub">Six today. Each states which dialect it speaks — the single field that pairs a courier with a translator.</p>
       <div class="table-scroll">
       <table>
         <thead><tr><th>Class</th><th>Dialect</th><th>Default base URL</th></tr></thead>
@@ -75,6 +75,8 @@
           <tr><td><code>AzureTransport</code></td><td><code>openai</code></td><td><span class="dash">— required</span></td></tr>
           <tr><td><code>GeminiTransport</code></td><td><code>gemini</code></td><td><code>https://generativelanguage.googleapis.com</code></td></tr>
           <tr><td><code>OpenAICompatibleTransport</code></td><td><code>openai</code></td><td><span class="dash">— required</span></td></tr>
+          <tr><td><code>GeminiEnterpriseTransport</code></td><td><code>gemini</code></td><td><span class="dash">— regional, built from the project</span></td></tr>
+          <tr><td><code>AnthropicTransport</code></td><td><code>anthropic</code></td><td><code>https://api.anthropic.com</code></td></tr>
         </tbody>
       </table>
       </div>
@@ -85,8 +87,12 @@ transports.<span class="tok-fn">openai</span>({ apiKey });
 transports.<span class="tok-fn">openaiCompatible</span>({ baseUrl, apiKey });
 transports.<span class="tok-fn">gemini</span>({ apiKey });
 transports.<span class="tok-fn">azure</span>({ apiKey, baseUrl, apiVersion });
-transports.<span class="tok-fn">geminiEnterprise</span>({ projectId, location, credentials });</code></pre>
-      <p><strong>Not implemented:</strong> <code>AnthropicTransport</code>.</p>
+transports.<span class="tok-fn">geminiEnterprise</span>({ projectId, location, credentials });
+transports.<span class="tok-fn">anthropic</span>({ apiKey });</code></pre>
+      <p><code>AnthropicTransport</code> sends the key as <code>Authorization: Bearer</code>, keeps the
+      <code>anthropic-version</code> the dialect wrote unless <code>apiVersion</code> overrides it, and adds
+      <code>anthropic-beta</code> (<code>betas</code>) and <code>anthropic-workspace-id</code> (<code>workspaceId</code>)
+      only when configured. It reports <code>responseState: false</code>: the Messages API stores nothing.</p>
     </section>
 
     <section id="shared">

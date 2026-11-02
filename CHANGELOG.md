@@ -8,6 +8,68 @@ with pre-1.0 conventions: minor bumps signal BREAKING changes; patch bumps are s
 
 ## [Unreleased]
 
+### Added
+
+- **The `anthropic` dialect** — `POST /v1/messages`, generation, streaming in
+  both directions, models and files — and **`AnthropicTransport`**, the first of
+  the four endpoints that speak it. Phase 1 of three: Anthropic's own API; Claude
+  in Microsoft Foundry and Claude on Vertex AI are each a transport away.
+
+  The dialect writes `anthropic-version: 2023-06-01` rather than `2026-10-21`,
+  because on the newer version `temperature`, `top_p` and `top_k` are a 400 on
+  every model and a translated OpenAI or Gemini request routinely carries one.
+  `AnthropicTransport({ apiVersion })` overrides it. Note that current models
+  reject those parameters regardless of version — measured against
+  `claude-haiku-5-5` — and the dialect sends what it was given.
+
+  What the Messages wire taught the IR, each with a test: `max_tokens` is
+  required (defaulted to 8192 with a warning); `input_tokens` excludes cached
+  tokens (the cache counts are added back in, so the IR field means what it means
+  elsewhere); thinking blocks carry a `signature` that must be replayed and a
+  `redacted_thinking` block has no text; a refusal is a stop reason plus
+  `stop_details`, not content; tool results live in a `user` turn with an explicit
+  `is_error`; the `tool_choice` object also carries `disable_parallel_tool_use`.
+
+  Verified against llm-mock (`/anthropic/v1`, with `Authorization: Bearer`) and
+  live against `api.anthropic.com`: a generation, a stream, a request translated
+  from OpenAI with tools, and the model list.
+
+- **`AnthropicTransport` config:** `apiVersion`, `betas` (joined into
+  `anthropic-beta`) and `workspaceId` (`anthropic-workspace-id`, for a key that
+  is not scoped to one workspace). Any `authorization` or `x-api-key` that
+  arrived on the envelope is stripped before ours is added.
+
+- **`decodeMessagesUsage`**, the fifth public usage mapper, alongside the four
+  existing ones.
+
+- **`@anthropic-ai/sdk` 1.3.0** as a devDependency, for the wire types only.
+  `scripts/check-dist.mjs` keeps it out of the published `.d.ts`.
+
+### Changed
+
+- **`HelixRequest.reasoning.effort` accepts `xhigh` and `max`**, Anthropic's two
+  levels above `high`. The OpenAI `/v1/responses` and Gemini Interactions encoders
+  clamp them to `high` with a `lossy_conversion` warning.
+
+- **`HelixFinishReason` gains `context_window_exceeded`**, for Anthropic's
+  `model_context_window_exceeded`. The OpenAI and Gemini encoders write it as their
+  length cut-off (`length`, `MAX_TOKENS`), and `ResponseAccumulator` reports it as
+  `incomplete`. An exhaustive `switch` over the union in consumer code needs the
+  new arm, which is why this is a minor bump by this project's pre-1.0 convention.
+
+- **The dialect registry is a complete `Record<DialectName, Dialect>`**, no
+  longer a partial one.
+
+### Known gaps
+
+Listed at the bottom of `src/dialects/anthropic/index.ts`: server and
+Anthropic-defined tools do not translate (and, unlike Gemini's native tools, do not
+survive a same-dialect round trip); server tool result blocks and citations stay in
+`metadata.raw`; `pause_turn` decodes as `end_turn` + `incomplete`; a streamed
+thinking signature reaches `response.done` but not the intermediate events;
+per-block `cache_control` is dropped; an inbound `anthropic-beta` header is not
+read.
+
 ## [0.3.2] — 2026-08-27
 
 ### Fixed

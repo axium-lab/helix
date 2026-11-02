@@ -17,7 +17,7 @@ describe('gemini dialect — assembly', () => {
   it('is registered alongside openai', () => {
     expect(geminiDialect.name).toBe('gemini');
     expect(dialects.gemini).toBe(geminiDialect);
-    expect(Object.keys(dialects).sort()).toEqual(['gemini', 'openai']);
+    expect(Object.keys(dialects).sort()).toEqual(['anthropic', 'gemini', 'openai']);
   });
 
   it('throws not_found for a path it does not serve', () => {

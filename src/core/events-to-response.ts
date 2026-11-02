@@ -168,7 +168,8 @@ export class ResponseAccumulator {
     // Same rule as the non-streaming decoders: stopped early is `incomplete`.
     if (
       this.finishReason === 'max_tokens' ||
-      this.finishReason === 'content_filter'
+      this.finishReason === 'content_filter' ||
+      this.finishReason === 'context_window_exceeded'
     ) {
       return 'incomplete';
     }
