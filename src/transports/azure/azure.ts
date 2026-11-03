@@ -40,9 +40,16 @@ import { FULL_CAPABILITIES } from '../../core/index.js';
 import type { Capabilities, DialectName, WireRequest } from '../../core/index.js';
 import { HttpTransport } from '../base.js';
 import type { HttpTransportConfig } from '../base.js';
+import { AzureAuth, resolveCredential, stripCredentials } from './auth.js';
+import type { AzureAuthConfig } from './auth.js';
 
-export interface AzureTransportConfig extends HttpTransportConfig {
-  apiKey: string;
+export interface AzureTransportConfig extends HttpTransportConfig, AzureAuthConfig {
+  /**
+   * The resource key, sent as `api-key`. Leave it out to authenticate with
+   * Microsoft Entra ID through the `AzureAuthConfig` fields; see
+   * `foundry-anthropic.ts` for the rule the two Azure transports share.
+   */
+  apiKey?: string;
   /** The resource endpoint: `https://my-resource.openai.azure.com`. */
   baseUrl: string;
   /** Applied to every request except model listing. See `DEPLOYMENTS_API_VERSION`. */
@@ -67,6 +74,9 @@ export interface AzureTransportConfig extends HttpTransportConfig {
  */
 const DEPLOYMENTS_API_VERSION = '2023-03-15-preview';
 
+/** The audience Azure OpenAI checks an Entra token against. */
+export const AZURE_OPENAI_SCOPE = 'https://cognitiveservices.azure.com/.default';
+
 export class AzureTransport extends HttpTransport {
   /** The point of the exercise: same dialect, different address. */
   readonly dialect: DialectName = 'openai';
@@ -75,29 +85,48 @@ export class AzureTransport extends HttpTransport {
   protected readonly provider = 'azure';
   protected readonly baseUrl: string;
 
-  private readonly apiKey: string;
+  /** Exactly one of these two is set — the constructor sees to it. */
+  private readonly apiKey?: string;
+  private readonly auth?: AzureAuth;
+
   private readonly apiVersion: string;
   private readonly deployment?: string;
 
   constructor(config: AzureTransportConfig) {
     super(config);
-    this.apiKey = config.apiKey;
     // A trailing slash would produce `…azure.com//openai/…`.
     this.baseUrl = config.baseUrl.replace(/\/+$/, '');
     this.apiVersion = config.apiVersion;
     if (config.deployment !== undefined) this.deployment = config.deployment;
+
+    const credential = resolveCredential(config, 'AzureTransport', 'azure');
+    if (credential.kind === 'key') {
+      this.apiKey = credential.apiKey;
+    } else {
+      this.auth = new AzureAuth({ ...credential.auth, scope: config.scope ?? AZURE_OPENAI_SCOPE });
+    }
   }
 
-  prepare(req: WireRequest): Promise<WireRequest> {
-    const { wire, apiVersion } = this.rewrite(req);
+  /**
+   * Re-addresses and swaps the credential.
+   *
+   * A key goes in `api-key`, Azure's own header; an Entra token in
+   * `Authorization: Bearer`. Whichever it is, any credential the client sent on
+   * the envelope is dropped first, so a proxied caller's key never travels on.
+   */
+  async prepare(req: WireRequest): Promise<WireRequest> {
+    const { wire, apiVersion } = this.rewrite({ ...req, headers: stripCredentials(req.headers) });
 
-    return Promise.resolve(
-      this.withHeaders(
-        { ...wire, query: { ...wire.query, 'api-version': apiVersion } },
-        // Azure authenticates with `api-key`, not `Authorization: Bearer`.
-        { 'api-key': this.apiKey },
-      ),
+    return this.withHeaders(
+      { ...wire, query: { ...wire.query, 'api-version': apiVersion } },
+      await this.credentialHeader(),
     );
+  }
+
+  private async credentialHeader(): Promise<Record<string, string>> {
+    if (this.apiKey !== undefined) return { 'api-key': this.apiKey };
+    // `auth` is set whenever `apiKey` is not; the constructor guarantees it.
+    return { authorization: `Bearer ${await (this.auth as AzureAuth).token()}` };
   }
 
   /**

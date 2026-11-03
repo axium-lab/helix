@@ -274,3 +274,113 @@ describe('FoundryAnthropicTransport — zero translation code', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 });
+
+describe('FoundryAnthropicTransport — Microsoft Entra ID', () => {
+  const tokenOk = { access_token: 'eyJ.entra', expires_in: 3599 };
+
+  it('sends a bearer token instead of x-api-key when no key is configured', async () => {
+    const prepared = await new FoundryAnthropicTransport({
+      resource: 'my-resource',
+      accessToken: 'eyJ.static',
+    }).prepare(POST);
+
+    expect(prepared.headers?.authorization).toBe('Bearer eyJ.static');
+    expect(prepared.headers?.['x-api-key']).toBeUndefined();
+    expect(prepared.headers?.['anthropic-version']).toBe('2023-06-01');
+  });
+
+  it('mints from a service principal for the Foundry scope, then calls the resource', async () => {
+    // One fetchImpl sees both round trips, in order: the token request first,
+    // then the Messages call carrying the minted token.
+    const fetchImpl = vi.fn(async (url: string, _init?: Init) =>
+      url.includes('login.microsoftonline.com')
+        ? new Response(JSON.stringify(tokenOk), { status: 200 })
+        : new Response(JSON.stringify({ ok: true }), { status: 200 }),
+    );
+    const transport = new FoundryAnthropicTransport({
+      resource: 'my-resource',
+      credentials: { tenantId: 'tenant', clientId: 'client', clientSecret: 'secret' },
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    await transport.send(POST);
+    await transport.send(POST);
+
+    // Three calls, not four: the token is cached across requests.
+    expect(fetchImpl.mock.calls.map((c) => c[0])).toEqual([
+      'https://login.microsoftonline.com/tenant/oauth2/v2.0/token',
+      'https://my-resource.services.ai.azure.com/anthropic/v1/messages',
+      'https://my-resource.services.ai.azure.com/anthropic/v1/messages',
+    ]);
+    const form = new URLSearchParams(fetchImpl.mock.calls[0]?.[1]?.body ?? '');
+    expect(form.get('scope')).toBe('https://ai.azure.com/.default');
+    expect(fetchImpl.mock.calls[1]?.[1]?.headers.authorization).toBe('Bearer eyJ.entra');
+    expect(fetchImpl.mock.calls[1]?.[1]?.headers['x-api-key']).toBeUndefined();
+  });
+
+  it('lets the scope be overridden for a different audience', async () => {
+    const fetchImpl = vi.fn(async (..._args: FetchArgs) =>
+      new Response(JSON.stringify(tokenOk), { status: 200 }),
+    );
+    await new FoundryAnthropicTransport({
+      resource: 'my-resource',
+      credentials: { tenantId: 't', clientId: 'c', clientSecret: 's' },
+      scope: 'https://cognitiveservices.azure.com/.default',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    }).prepare(POST);
+
+    const form = new URLSearchParams(fetchImpl.mock.calls[0]?.[1]?.body ?? '');
+    expect(form.get('scope')).toBe('https://cognitiveservices.azure.com/.default');
+  });
+
+  it('still drops any credential the client sent, in bearer mode too', async () => {
+    const prepared = await new FoundryAnthropicTransport({
+      resource: 'my-resource',
+      accessToken: 'ours',
+    }).prepare({
+      ...POST,
+      headers: { ...POST.headers, Authorization: 'Bearer theirs', 'X-Api-Key': 'theirs' },
+    });
+
+    expect(prepared.headers?.authorization).toBe('Bearer ours');
+    expect(prepared.headers?.['x-api-key']).toBeUndefined();
+  });
+
+  it('refuses a key and an Entra credential together', () => {
+    for (const entra of [
+      { accessToken: 'tok' },
+      { getAccessToken: async () => 'tok' },
+      { credentials: { tenantId: 't', clientId: 'c', clientSecret: 's' } },
+    ]) {
+      try {
+        new FoundryAnthropicTransport({ ...config, ...entra });
+        expect.unreachable('should have thrown');
+      } catch (err) {
+        expect(isHelixError(err)).toBe(true);
+        if (isHelixError(err)) {
+          expect(err.category).toBe('invalid_request');
+          expect(err.provider).toBe('foundry');
+          expect(err.message).toContain('not both');
+        }
+      }
+    }
+  });
+
+  it('treats no credential at all as the managed identity path, not a missing key', async () => {
+    // Nothing configured is a valid choice on Azure compute. Off it, the auth
+    // error surfaces at request time — never at construction, and never as a
+    // call to the resource.
+    const fetchImpl = vi.fn(async (..._args: FetchArgs) => {
+      throw new DOMException('timeout', 'TimeoutError');
+    });
+    const transport = new FoundryAnthropicTransport({
+      resource: 'my-resource',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    await expect(transport.send(POST)).rejects.toSatisfy(
+      (err: unknown) => isHelixError(err) && err.category === 'auth_error' && err.provider === 'azure',
+    );
+    expect(fetchImpl.mock.calls.every((c) => !c[0].includes('services.ai.azure.com'))).toBe(true);
+  });
+});

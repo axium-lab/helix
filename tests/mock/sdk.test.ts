@@ -447,6 +447,35 @@ describe.skipIf(SKIP_MOCK)('Foundry Anthropic against llm-mock', () => {
   );
 
   it(
+    'is accepted with a bearer token, the form an Entra ID credential takes',
+    async () => {
+      // llm-mock cannot mint, so `accessToken` stands in for every Entra path:
+      // what reaches the wire is the same `Authorization: Bearer` either way.
+      const helix = new Helix({
+        transport: new FoundryAnthropicTransport({ accessToken: MOCK.apiKey, baseUrl: MOCK.root }),
+      });
+      const res = await helix.responses.create(PROMPT);
+
+      expect(res.status).toBe('completed');
+      expect(res.output_text).toContain('Say hello.');
+
+      try {
+        await new Helix({
+          transport: new FoundryAnthropicTransport({
+            accessToken: MOCK.invalidApiKey,
+            baseUrl: MOCK.root,
+          }),
+        }).responses.create(PROMPT);
+        expect.unreachable('should have thrown');
+      } catch (err) {
+        expect(isHelixError(err)).toBe(true);
+        if (isHelixError(err)) expect(err.httpStatus).toBe(401);
+      }
+    },
+    NETWORK_TIMEOUT_MS,
+  );
+
+  it(
     'refuses a file upload on the default hosting without touching the network',
     async () => {
       const helix = foundryHelix();

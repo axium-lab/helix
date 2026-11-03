@@ -14,6 +14,11 @@
  * too (`publishers/anthropic/models/…`), and any other Google API would mint a
  * token exactly this way.
  *
+ * The cache, the in-flight dedupe and the static/callback precedence are not
+ * Google's either — they moved to `../auth.ts` when Azure needed the same ones.
+ * What is left here is the two ways Google mints: a self-signed JWT exchanged
+ * at the token endpoint, and the GCE metadata server.
+ *
  * ## Still zero dependencies
  *
  * Signing uses `crypto.subtle`, a platform global, not `node:crypto`. That keeps
@@ -23,36 +28,18 @@
  */
 
 import { HelixError } from '../../core/index.js';
+import { BearerAuth, describeFailure, readTokenResponse } from '../auth.js';
+import type { BearerAuthConfig, MintedToken } from '../auth.js';
+
+export type { TokenResult } from '../auth.js';
 
 /** Where a token comes from, in order of precedence. See `GoogleAuth.token`. */
-export interface GoogleAuthConfig {
-  /**
-   * A token someone else already minted.
-   *
-   * Not merely an escape hatch: it is what makes this testable against a real
-   * HTTP server. llm-mock accepts a fixed bearer key and cannot mint anything, so
-   * without this the mock tier would have no Gemini Enterprise coverage at all.
-   */
-  accessToken?: string;
-  /**
-   * Delegation.
-   *
-   * Anyone already running `google-auth-library`, Workload Identity Federation or
-   * an impersonation chain plugs it in here in one line, and Helix keeps its
-   * zero-dependency promise. Return `{ token, expiresAt }` to have the result
-   * cached; return a bare string to own the caching yourself, in which case this
-   * is called on every request.
-   */
-  getAccessToken?: () => TokenResult | Promise<TokenResult>;
+export interface GoogleAuthConfig extends BearerAuthConfig {
   /** A service account key, as parsed from the JSON Google issues. */
   credentials?: ServiceAccountKey;
   /** Defaults to `cloud-platform`, which covers Gemini Enterprise and Cloud Storage. */
   scopes?: string[];
-  /** Injected in tests. */
-  fetchImpl?: typeof fetch;
 }
-
-export type TokenResult = string | { token: string; expiresAt: number };
 
 /**
  * The fields we use out of a service account JSON key.
@@ -76,91 +63,37 @@ const JWT_BEARER_GRANT = 'urn:ietf:params:oauth:grant-type:jwt-bearer';
 /** One hour, the maximum Google accepts for a self-signed assertion. */
 const ASSERTION_LIFETIME_S = 3600;
 
-/**
- * Refresh this long before the token actually expires.
- *
- * Covers clock skew between us and Google, plus the flight time of the request
- * the token is about to be used on.
- */
-const EXPIRY_MARGIN_MS = 60_000;
-
 const METADATA_TOKEN_URL =
   'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token';
 
-interface CachedToken {
-  token: string;
-  /** Epoch milliseconds. */
-  expiresAt: number;
-}
+const PROVIDER = 'google';
 
-export class GoogleAuth {
+export class GoogleAuth extends BearerAuth {
   private readonly config: GoogleAuthConfig;
-  private cached?: CachedToken;
-  /**
-   * The mint in progress, if any.
-   *
-   * Without it, ten concurrent requests arriving on a cold cache each start their
-   * own token exchange — ten round trips where one would do, and Google rate
-   * limits the token endpoint. Sharing the promise makes the extra nine wait for
-   * the first.
-   */
-  private inFlight: Promise<string> | undefined;
 
   constructor(config: GoogleAuthConfig = {}) {
+    super(config);
     this.config = config;
   }
 
   /**
-   * A usable access token, minted or cached.
+   * After `accessToken` and `getAccessToken`, which `BearerAuth` handles, the
+   * two ways Google mints:
    *
-   * The four ways, in precedence order:
-   *
-   * 1. `accessToken` — used as given, never cached or refreshed, because we have
-   *    no idea when it expires and the caller clearly owns its lifecycle.
-   * 2. `getAccessToken()` — cached only if it says when it expires.
    * 3. `credentials` — a self-signed JWT exchanged for a token.
    * 4. nothing configured — the GCE/Cloud Run metadata server, which is *the* way
    *    this runs on Google's own compute and costs one plain request.
    */
-  async token(): Promise<string> {
-    const { accessToken } = this.config;
-    if (accessToken !== undefined && accessToken !== '') return accessToken;
-
-    const cached = this.cached;
-    if (cached && Date.now() < cached.expiresAt - EXPIRY_MARGIN_MS) {
-      return cached.token;
-    }
-
-    // Join the mint already running rather than starting a second one.
-    if (this.inFlight) return this.inFlight;
-
-    this.inFlight = this.mint().finally(() => {
-      this.inFlight = undefined;
-    });
-    return this.inFlight;
-  }
-
-  private async mint(): Promise<string> {
-    const { getAccessToken, credentials } = this.config;
-
-    if (getAccessToken) {
-      const result = await getAccessToken();
-      if (typeof result === 'string') return result;
-      this.cached = { token: result.token, expiresAt: result.expiresAt };
-      return result.token;
-    }
-
-    const minted = credentials
-      ? await this.mintFromServiceAccount(credentials)
-      : await this.mintFromMetadata();
-
-    this.cached = minted;
-    return minted.token;
+  protected mint(): Promise<MintedToken> {
+    const { credentials } = this.config;
+    return credentials
+      ? this.mintFromServiceAccount(credentials)
+      : this.mintFromMetadata();
   }
 
   private async mintFromServiceAccount(
     key: ServiceAccountKey,
-  ): Promise<CachedToken> {
+  ): Promise<MintedToken> {
     const tokenUri = key.token_uri ?? DEFAULT_TOKEN_URI;
     const assertion = await signAssertion(
       key,
@@ -173,7 +106,7 @@ export class GoogleAuth {
       assertion,
     });
 
-    const res = await this.post(tokenUri, {
+    const res = await this.fetch(tokenUri, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: body.toString(),
@@ -194,13 +127,18 @@ export class GoogleAuth {
       });
     }
 
-    return readTokenResponse(res, 'the token exchange');
+    return readTokenResponse(res, {
+      provider: PROVIDER,
+      vendor: 'Google',
+      source: 'the token exchange',
+      fallbackLifetimeS: ASSERTION_LIFETIME_S,
+    });
   }
 
-  private async mintFromMetadata(): Promise<CachedToken> {
+  private async mintFromMetadata(): Promise<MintedToken> {
     let res: Response;
     try {
-      res = await this.post(METADATA_TOKEN_URL, {
+      res = await this.fetch(METADATA_TOKEN_URL, {
         headers: { 'metadata-flavor': 'Google' },
       });
     } catch (cause) {
@@ -232,16 +170,14 @@ export class GoogleAuth {
       });
     }
 
-    return readTokenResponse(res, 'the metadata server');
-  }
-
-  private post(url: string, init: RequestInit): Promise<Response> {
-    const impl = this.config.fetchImpl ?? globalThis.fetch;
-    return impl(url, init);
+    return readTokenResponse(res, {
+      provider: PROVIDER,
+      vendor: 'Google',
+      source: 'the metadata server',
+      fallbackLifetimeS: ASSERTION_LIFETIME_S,
+    });
   }
 }
-
-const PROVIDER = 'google';
 
 /* ─────────────────────────── the JWT assertion ─────────────────────────── */
 
@@ -342,56 +278,4 @@ function base64url(bytes: Uint8Array): string {
     .replace(/\+/g, '-')
     .replace(/\//g, '_')
     .replace(/=+$/, '');
-}
-
-/* ───────────────────────────── shared reading ───────────────────────────── */
-
-async function readTokenResponse(
-  res: Response,
-  source: string,
-): Promise<CachedToken> {
-  const payload = (await res.json().catch(() => null)) as {
-    access_token?: unknown;
-    expires_in?: unknown;
-  } | null;
-
-  const token = payload?.access_token;
-  if (typeof token !== 'string' || token === '') {
-    throw new HelixError({
-      category: 'auth_error',
-      message: `Google accepted ${source} but returned no access_token.`,
-      provider: PROVIDER,
-      httpStatus: res.status,
-    });
-  }
-
-  // Google always sends `expires_in`, but treating its absence as "already
-  // expired" would spin; falling back to the assertion lifetime is the safe read.
-  const lifetime =
-    typeof payload?.expires_in === 'number'
-      ? payload.expires_in
-      : ASSERTION_LIFETIME_S;
-
-  return { token, expiresAt: Date.now() + lifetime * 1000 };
-}
-
-/** A short, quotable reason from a failed token response. */
-async function describeFailure(res: Response): Promise<string> {
-  const text = await res.text().catch(() => '');
-  if (text === '') return `HTTP ${res.status}`;
-
-  try {
-    const body = JSON.parse(text) as {
-      error?: unknown;
-      error_description?: unknown;
-    };
-    const parts = [body.error, body.error_description].filter(
-      (part): part is string => typeof part === 'string',
-    );
-    if (parts.length > 0) return `${parts.join(' — ')} (HTTP ${res.status})`;
-  } catch {
-    // Not JSON; fall through to the raw text.
-  }
-
-  return `${text.slice(0, 200)} (HTTP ${res.status})`;
 }

@@ -94,7 +94,7 @@ transports.<span class="tok-fn">gemini</span>({ apiKey });
 transports.<span class="tok-fn">azure</span>({ apiKey, baseUrl, apiVersion });
 transports.<span class="tok-fn">geminiEnterprise</span>({ projectId, location, credentials });
 transports.<span class="tok-fn">anthropic</span>({ apiKey });
-transports.<span class="tok-fn">foundryAnthropic</span>({ apiKey, resource });
+transports.<span class="tok-fn">foundryAnthropic</span>({ apiKey, resource });   <span class="tok-com">// or { resource } alone: Entra ID</span>
 transports.<span class="tok-fn">vertexAnthropic</span>({ projectId, location, credentials });</code></pre>
     </section>
 
@@ -141,7 +141,8 @@ transports.<span class="tok-fn">vertexAnthropic</span>({ projectId, location, cr
       <table>
         <thead><tr><th>Option</th><th>Required</th><th>Notes</th></tr></thead>
         <tbody>
-          <tr><td><code>apiKey</code></td><td><span class="badge ok">yes</span></td><td>Sent as the <code>api-key</code> header</td></tr>
+          <tr><td><code>apiKey</code></td><td><span class="badge warn">or Entra</span></td><td>Sent as the <code>api-key</code> header. Any <code>authorization</code>, <code>x-api-key</code> or <code>api-key</code> on the envelope is stripped first.</td></tr>
+          <tr><td><code>credentials</code> / <code>accessToken</code> / <code>getAccessToken</code> / nothing</td><td><span class="badge warn">or a key</span></td><td>Microsoft Entra ID as <code>Authorization: Bearer</code>, scope <code>https://cognitiveservices.azure.com/.default</code>. The same four ways as on <a href="#foundry-anthropic">Claude in Foundry</a>.</td></tr>
           <tr><td><code>baseUrl</code></td><td><span class="badge ok">yes</span></td><td>The resource endpoint. There is no sensible default.</td></tr>
           <tr><td><code>apiVersion</code></td><td><span class="badge ok">yes</span></td><td>Applied to every request <strong>except model listing</strong></td></tr>
           <tr><td><code>deployment</code></td><td><span class="badge soon">no</span></td><td>When set, <code>body.model</code> is never read. Leave unset to route per request.</td></tr>
@@ -253,7 +254,9 @@ transports.<span class="tok-fn">vertexAnthropic</span>({ projectId, location, cr
       <table>
         <thead><tr><th>Option</th><th>Required</th><th>Notes</th></tr></thead>
         <tbody>
-          <tr><td><code>apiKey</code></td><td><span class="badge ok">yes</span></td><td>Sent as <code>x-api-key</code>. Any <code>authorization</code>, <code>x-api-key</code> or <code>api-key</code> on the envelope is stripped first.</td></tr>
+          <tr><td><code>apiKey</code></td><td><span class="badge warn">or Entra</span></td><td>Sent as <code>x-api-key</code>. Any <code>authorization</code>, <code>x-api-key</code> or <code>api-key</code> on the envelope is stripped first.</td></tr>
+          <tr><td><code>credentials</code> / <code>accessToken</code> / <code>getAccessToken</code> / nothing</td><td><span class="badge warn">or a key</span></td><td>Microsoft Entra ID, sent as <code>Authorization: Bearer</code> — see below. A key next to any of these is refused.</td></tr>
+          <tr><td><code>scope</code>, <code>managedIdentityClientId</code></td><td><span class="badge soon">no</span></td><td>Entra only. <code>scope</code> defaults to <code>https://ai.azure.com/.default</code>; the client id selects a user-assigned managed identity.</td></tr>
           <tr><td><code>resource</code></td><td><span class="badge warn">one of</span></td><td>The bare resource name; the host is built from it.</td></tr>
           <tr><td><code>baseUrl</code></td><td><span class="badge warn">one of</span></td><td>The origin instead. A trailing <code>/anthropic</code> or <code>/anthropic/v1</code>, as the SDK and portal show it, is trimmed — the transport adds the prefix itself.</td></tr>
           <tr><td><code>hosting</code></td><td><span class="badge soon">no</span></td><td><code>'azure'</code> (default, Microsoft's too) or <code>'anthropic'</code>. Decides <code>capabilities.files</code>.</td></tr>
@@ -261,8 +264,32 @@ transports.<span class="tok-fn">vertexAnthropic</span>({ projectId, location, cr
         </tbody>
       </table>
       <p>Two things Microsoft documents the door does not serve, both on <code>capabilities</code>: <strong>no Models API</strong> on any deployment, so <code>models: false</code> and <code>test.connection()</code> reads <code>false</code> even with a working key; and <strong>no Files API on deployments hosted on Azure</strong>, so with the default <code>hosting</code> a file operation is refused with <code>invalid_request</code> before any bytes leave. <code>body.model</code> is the <em>deployment name</em>, which the portal defaults to the model id — and unlike Azure OpenAI, the transport never reads it.</p>
+      <h3>Microsoft Entra ID</h3>
+      <p>Leave <code>apiKey</code> out and the transport sends <code>Authorization: Bearer</code> instead, minted by <code>AzureAuth</code> — the same four ways as Google's, resolved in the same order, without the cryptography. <code>AzureTransport</code> takes the same options with the <code>https://cognitiveservices.azure.com/.default</code> scope.</p>
+<pre><code><span class="tok-key">const</span> where = { resource: <span class="tok-str">'my-resource'</span> };
+
+<span class="tok-com">// A service principal: one client_credentials POST, no JWT.</span>
+<span class="tok-key">new</span> <span class="tok-fn">FoundryAnthropicTransport</span>({ ...where, credentials: { tenantId, clientId, clientSecret } });
+
+<span class="tok-com">// A token you already have.</span>
+<span class="tok-key">new</span> <span class="tok-fn">FoundryAnthropicTransport</span>({ ...where, accessToken });
+
+<span class="tok-com">// Delegation — anything @azure/identity can do, Workload Identity on AKS included.</span>
+<span class="tok-key">new</span> <span class="tok-fn">FoundryAnthropicTransport</span>({ ...where, getAccessToken: <span class="tok-key">async</span> () => {
+  <span class="tok-key">const</span> t = <span class="tok-key">await</span> credential.<span class="tok-fn">getToken</span>(<span class="tok-str">'https://ai.azure.com/.default'</span>);
+  <span class="tok-key">return</span> { token: t.token, expiresAt: t.expiresOnTimestamp };
+}});
+
+<span class="tok-com">// Nothing: the host's managed identity.</span>
+<span class="tok-key">new</span> <span class="tok-fn">FoundryAnthropicTransport</span>(where);</code></pre>
+      <ol>
+        <li><code>accessToken</code> — used as given, never refreshed.</li>
+        <li><code>getAccessToken()</code> — return <code>{ token, expiresAt }</code> to have it cached.</li>
+        <li><code>credentials</code> — a service principal, exchanged at <code>login.microsoftonline.com</code> (or <code>authorityHost</code> for a sovereign cloud).</li>
+        <li>Nothing — a managed identity, through whichever endpoint the host has: the <code>IDENTITY_ENDPOINT</code> App Service, Functions and Container Apps publish, otherwise IMDS at <code>169.254.169.254</code>. The probe has a one-second timeout, because a link-local address hangs rather than refuses when there is no Azure behind it.</li>
+      </ol>
       <div class="note">
-        <strong>Verified against llm-mock only.</strong> The mock serves <code>/anthropic/v1</code> at its root and accepts <code>x-api-key</code>, so the URL and credential under test are the ones a real resource would receive — but no real resource has answered yet. Microsoft Entra ID is not supported.
+        <strong>Verified against llm-mock only.</strong> The mock serves <code>/anthropic/v1</code> at its root and accepts the same key as <code>x-api-key</code> and as a bearer, so both credential forms reach the wire the way a real resource would see them — but no real resource has answered yet. Minting itself is unit-tested with a mocked <code>fetch</code>. Not covered natively: AKS Workload Identity and Azure Arc, which read files and go through <code>getAccessToken</code>, and certificate-based service principals.
       </div>
     </section>
 

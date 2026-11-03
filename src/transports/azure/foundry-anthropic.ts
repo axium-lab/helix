@@ -35,17 +35,27 @@
  *
  * ## Authentication
  *
- * A key goes in `x-api-key` (Microsoft also accepts `api-key`; this one is the
- * header Anthropic's own wire uses, and the one llm-mock understands). A Microsoft
- * Entra ID token would go in `Authorization: Bearer`, which this transport does
- * not write yet — see `GoogleAuth` for the pattern a credential provider would
- * follow.
+ * Two credential families, one of which must be chosen:
+ *
+ * - A **key** goes in `x-api-key`. Microsoft also accepts `api-key`; this one is
+ *   the header Anthropic's own wire uses, and the one llm-mock understands.
+ * - **Microsoft Entra ID** goes in `Authorization: Bearer`, minted by
+ *   `AzureAuth` for the `https://ai.azure.com/.default` scope: a static
+ *   `accessToken`, a `getAccessToken` callback, a service principal in
+ *   `credentials`, or — nothing configured — the host's managed identity.
+ *
+ * A key *and* an Entra credential together is refused in the constructor, for
+ * the same reason `resource` and `baseUrl` together is: two ideas of how to get
+ * in, and the transport cannot know which is the stale one. A config with
+ * neither is **not** an error — it is the managed identity path, as on Vertex.
  */
 
 import { FULL_CAPABILITIES, HelixError } from '../../core/index.js';
 import type { Capabilities, DialectName, WireRequest } from '../../core/index.js';
 import { HttpTransport } from '../base.js';
 import type { HttpTransportConfig } from '../base.js';
+import { AzureAuth, resolveCredential, stripCredentials } from './auth.js';
+import type { AzureAuthConfig } from './auth.js';
 
 /**
  * Where inference runs for a deployment, chosen in the Foundry portal.
@@ -56,8 +66,14 @@ import type { HttpTransportConfig } from '../base.js';
  */
 export type FoundryHosting = 'azure' | 'anthropic';
 
-export interface FoundryAnthropicTransportConfig extends HttpTransportConfig {
-  apiKey: string;
+export interface FoundryAnthropicTransportConfig
+  extends HttpTransportConfig,
+    AzureAuthConfig {
+  /**
+   * The key from the deployment's Details tab, sent as `x-api-key`. Leave it out
+   * to authenticate with Microsoft Entra ID through the `AzureAuthConfig` fields.
+   */
+  apiKey?: string;
   /**
    * The Foundry resource name, as in `https://{resource}.services.ai.azure.com`.
    * Mutually exclusive with `baseUrl`, mirroring Anthropic's Foundry SDK.
@@ -83,6 +99,9 @@ export interface FoundryAnthropicTransportConfig extends HttpTransportConfig {
 
 const FOUNDRY_HOST_SUFFIX = '.services.ai.azure.com';
 
+/** The audience Foundry's data plane checks an Entra token against. */
+export const FOUNDRY_SCOPE = 'https://ai.azure.com/.default';
+
 export class FoundryAnthropicTransport extends HttpTransport {
   readonly dialect: DialectName = 'anthropic';
   readonly capabilities: Capabilities;
@@ -90,13 +109,15 @@ export class FoundryAnthropicTransport extends HttpTransport {
   protected readonly provider = 'foundry';
   protected readonly baseUrl: string;
 
-  private readonly apiKey: string;
+  /** Exactly one of these two is set — the constructor sees to it. */
+  private readonly apiKey?: string;
+  private readonly auth?: AzureAuth;
+
   private readonly apiVersion?: string;
   private readonly betas?: string;
 
   constructor(config: FoundryAnthropicTransportConfig) {
     super(config);
-    this.apiKey = config.apiKey;
     this.baseUrl = resolveOrigin(config);
     this.capabilities = {
       ...FULL_CAPABILITIES,
@@ -107,6 +128,13 @@ export class FoundryAnthropicTransport extends HttpTransport {
     if (config.apiVersion !== undefined) this.apiVersion = config.apiVersion;
     if (config.betas !== undefined && config.betas.length > 0) {
       this.betas = config.betas.join(',');
+    }
+
+    const credential = resolveCredential(config, 'FoundryAnthropicTransport', 'foundry');
+    if (credential.kind === 'key') {
+      this.apiKey = credential.apiKey;
+    } else {
+      this.auth = new AzureAuth({ ...credential.auth, scope: config.scope ?? FOUNDRY_SCOPE });
     }
   }
 
@@ -121,37 +149,34 @@ export class FoundryAnthropicTransport extends HttpTransport {
    * bytes leave: Microsoft answers it with a 400 by design, and a `HelixError`
    * that names the hosting option is a better clue than the provider's.
    */
-  prepare(req: WireRequest): Promise<WireRequest> {
+  async prepare(req: WireRequest): Promise<WireRequest> {
     if (!this.capabilities.files && isFileRoute(req.path)) {
-      return Promise.reject(
-        new HelixError({
-          category: 'invalid_request',
-          message:
-            'Claude in Microsoft Foundry serves no Files API on deployments hosted ' +
-            'on Azure. Set `hosting: "anthropic"` if the deployment is hosted on ' +
-            'Anthropic, or send the file inline as a base64 input part.',
-          provider: this.provider,
-        }),
-      );
+      throw new HelixError({
+        category: 'invalid_request',
+        message:
+          'Claude in Microsoft Foundry serves no Files API on deployments hosted ' +
+          'on Azure. Set `hosting: "anthropic"` if the deployment is hosted on ' +
+          'Anthropic, or send the file inline as a base64 input part.',
+        provider: this.provider,
+      });
     }
 
-    const headers: Record<string, string> = {};
-    for (const [name, value] of Object.entries(req.headers ?? {})) {
-      const key = name.toLowerCase();
-      if (key === 'authorization' || key === 'x-api-key' || key === 'api-key') continue;
-      headers[key] = value;
-    }
+    const headers = stripCredentials(req.headers);
 
-    return Promise.resolve(
-      this.withHeaders(
-        { ...req, headers, path: `/anthropic${req.path.startsWith('/') ? '' : '/'}${req.path}` },
-        {
-          'x-api-key': this.apiKey,
-          ...(this.apiVersion !== undefined && { 'anthropic-version': this.apiVersion }),
-          ...(this.betas !== undefined && { 'anthropic-beta': this.betas }),
-        },
-      ),
+    return this.withHeaders(
+      { ...req, headers, path: `/anthropic${req.path.startsWith('/') ? '' : '/'}${req.path}` },
+      {
+        ...(await this.credentialHeader()),
+        ...(this.apiVersion !== undefined && { 'anthropic-version': this.apiVersion }),
+        ...(this.betas !== undefined && { 'anthropic-beta': this.betas }),
+      },
     );
+  }
+
+  private async credentialHeader(): Promise<Record<string, string>> {
+    if (this.apiKey !== undefined) return { 'x-api-key': this.apiKey };
+    // `auth` is set whenever `apiKey` is not; the constructor guarantees it.
+    return { authorization: `Bearer ${await (this.auth as AzureAuth).token()}` };
   }
 }
 

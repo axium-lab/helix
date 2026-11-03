@@ -10,6 +10,43 @@ with pre-1.0 conventions: minor bumps signal BREAKING changes; patch bumps are s
 
 ### Added
 
+- **Microsoft Entra ID on `AzureTransport` and `FoundryAnthropicTransport`**,
+  through a new `AzureAuth` built on the same core as `GoogleAuth`. `apiKey` is
+  now optional on both; without it the transport sends `Authorization: Bearer`,
+  minted in the same four ways as Google's and in the same order — a static
+  `accessToken`, a `getAccessToken` callback (the one-liner over
+  `@azure/identity`), a service principal in `credentials` (`client_credentials`
+  grant, no cryptography), or nothing: the host's managed identity, through the
+  `IDENTITY_ENDPOINT` App Service, Functions and Container Apps publish, otherwise
+  IMDS. The IMDS probe has a one-second timeout, because `169.254.169.254` hangs
+  rather than refuses off Azure. `scope` defaults per transport
+  (`https://ai.azure.com/.default` on Foundry,
+  `https://cognitiveservices.azure.com/.default` on Azure OpenAI);
+  `managedIdentityClientId` selects a user-assigned identity. A key next to an
+  Entra credential is refused in the constructor; nothing at all is the managed
+  identity path, not an error. AKS Workload Identity, Azure Arc and
+  certificate-based principals are not native: go through `getAccessToken`.
+
+  Unit-tested with a mocked `fetch`, including both managed identity endpoints
+  and their string-typed expiries; the mock tier runs Foundry with a static
+  bearer against llm-mock. **No live resource has answered.** The integration
+  suite accepts `HELIX_FOUNDRY_ACCESS_TOKEN` or a service principal in place of
+  the key.
+
+- **`BearerAuth`**, exported: the token cache, expiry margin and single in-flight
+  mint that `GoogleAuth` and `AzureAuth` share. A third vendor extends it and
+  writes `mint()` only. `TokenResult` now comes from here; `GoogleAuth`'s API is
+  unchanged and its tests did not move. The shared response reader accepts
+  `expires_in` as a string and falls back to `expires_on`, which is what Azure's
+  identity endpoints send.
+
+### Fixed
+
+- **`AzureTransport` now strips `authorization`, `x-api-key` and `api-key` from
+  the envelope** before adding its own credential, as `FoundryAnthropicTransport`
+  and `AnthropicTransport` already did. A proxied client's `Authorization` used
+  to travel on to the resource in key mode.
+
 - **`FoundryAnthropicTransport`** — Claude in Microsoft Foundry, the second of the
   four endpoints that speak the `anthropic` dialect (phase 2 of three). Not a line
   of translation: it prefixes `/anthropic` to the dialect's paths, sends the key as

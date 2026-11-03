@@ -14,7 +14,8 @@
  * base class (`base.ts`), the only `fetch` in the package (`http.ts`) and SSE
  * framing (`sse.ts`). Each vendor then gets a folder — `openai/`, `azure/`,
  * `google/`, `anthropic/` — holding its endpoints together with whatever else that vendor
- * needs: its own auth (`google/auth.ts`) or a files emulation
+ * needs: its own auth (`google/auth.ts`, `azure/auth.ts`, both on the shared
+ * `auth.ts` core) or a files emulation
  * (`google/enterprise-files.ts`). Grouped by vendor rather than by dialect
  * because a vendor can serve several dialects (Gemini Enterprise also hosts
  * Anthropic models), while auth and storage are always the vendor's.
@@ -76,11 +77,18 @@ export type {
  * to add `google-auth-library` for it.
  */
 export { GoogleAuth } from './google/auth.js';
-export type {
-  GoogleAuthConfig,
-  ServiceAccountKey,
-  TokenResult,
-} from './google/auth.js';
+export type { GoogleAuthConfig, ServiceAccountKey } from './google/auth.js';
+
+/**
+ * Likewise for Microsoft: the same four ways in, minus the cryptography, and
+ * no `@azure/identity` needed for the common cases. `scope` is required when
+ * used directly; the transports fill in theirs.
+ */
+export { AzureAuth } from './azure/auth.js';
+export type { AzureAuthConfig, ServicePrincipal } from './azure/auth.js';
+
+export { BearerAuth } from './auth.js';
+export type { BearerAuthConfig, TokenResult } from './auth.js';
 
 export { parseSse, formatSse } from './sse.js';
 export type { SseFrame } from './sse.js';

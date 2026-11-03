@@ -117,15 +117,17 @@ interface Transport {
 
 ```ts
 new OpenAITransport({ apiKey, baseUrl?, organization?, project? })
-new AzureTransport({ apiKey, baseUrl, apiVersion, deployment? })
+new AzureTransport({ apiKey? | credentials? | accessToken? | getAccessToken?,
+                     baseUrl, apiVersion, deployment?, scope?, managedIdentityClientId? })
 new GeminiTransport({ apiKey, baseUrl? })
 new OpenAICompatibleTransport({ baseUrl, apiKey?, capabilities? })
 new GeminiEnterpriseTransport({ projectId, location, baseUrl?, publisher?,
                                 apiVersion?, bucketUri?,
                                 credentials? | accessToken? | getAccessToken? })
 new AnthropicTransport({ apiKey, baseUrl?, apiVersion?, betas?, workspaceId? })
-new FoundryAnthropicTransport({ apiKey, resource? | baseUrl?, hosting?,
-                                apiVersion?, betas? })
+new FoundryAnthropicTransport({ apiKey? | credentials? | accessToken? | getAccessToken?,
+                                resource? | baseUrl?, hosting?, apiVersion?, betas?,
+                                scope?, managedIdentityClientId? })
 new VertexAnthropicTransport({ projectId, location, baseUrl?, apiVersion?,
                                credentials? | accessToken? | getAccessToken? })
 ```
@@ -141,7 +143,8 @@ All accept `timeoutMs` and `fetchImpl`. Equivalent factories exist as
 
 `FoundryAnthropicTransport` is the same dialect behind a Microsoft Foundry
 resource: `https://{resource}.services.ai.azure.com/anthropic/v1/*`. It takes
-`resource` or `baseUrl` (not both), sends the key as `x-api-key`, strips any
+`resource` or `baseUrl` (not both), sends a key as `x-api-key` or an Entra ID
+token as `Authorization: Bearer` (below), strips any
 `authorization`, `x-api-key` or `api-key` on the envelope, and reports
 `models: false` (Foundry has no Models API) and `responseState: false`. `hosting`
 is `'azure'` (default) or `'anthropic'`; only the latter has a Files API, so
@@ -187,6 +190,45 @@ export declare class GoogleAuth {
 
 Exported for its own sake: reaching a sibling Google API needs exactly this, and
 should not require adding `google-auth-library`.
+
+### Microsoft Entra ID on `AzureTransport` and `FoundryAnthropicTransport`
+
+Both take `apiKey` **or** an Entra ID credential, never both (`invalid_request`
+from the constructor). Without `apiKey`, the token goes in `Authorization:
+Bearer` and resolves in the same order as Google's:
+
+1. `accessToken` — used as given, never refreshed.
+2. `getAccessToken()` — return a string, or `{ token, expiresAt }` to be cached.
+   The one-liner over `@azure/identity`: `getToken(scope)` gives
+   `{ token, expiresOnTimestamp }`.
+3. `credentials` — a service principal `{ tenantId, clientId, clientSecret,
+   authorityHost? }`, exchanged with a `client_credentials` grant. No
+   cryptography.
+4. Nothing — the host's managed identity: the `IDENTITY_ENDPOINT` the platform
+   publishes on App Service, Functions and Container Apps, otherwise IMDS at
+   `169.254.169.254`, probed with a one-second timeout. `managedIdentityClientId`
+   selects a user-assigned identity.
+
+`scope` defaults per transport — `https://ai.azure.com/.default` on Foundry,
+`https://cognitiveservices.azure.com/.default` on Azure OpenAI — and a managed
+identity endpoint is asked for the same string without `/.default`. Workload
+Identity on AKS and Azure Arc read files, so they go through `getAccessToken`.
+
+```ts
+export declare class AzureAuth {
+  constructor(config: AzureAuthConfig & { scope: string });
+  token(): Promise<string>;
+}
+
+export declare abstract class BearerAuth {
+  token(): Promise<string>;
+  protected abstract mint(): Promise<{ token: string; expiresAt: number }>;
+}
+```
+
+`BearerAuth` is the cache, the expiry margin and the single in-flight mint that
+`GoogleAuth` and `AzureAuth` share; a third vendor would extend it and write
+`mint()` only.
 
 ### Why `send` does not throw on a 4xx
 
@@ -547,7 +589,7 @@ Helix, Responses, Files, Models, Test
 HttpTransport, OpenAITransport, OpenAICompatibleTransport
 GeminiTransport, GeminiEnterpriseTransport, AzureTransport, AnthropicTransport
 FoundryAnthropicTransport, VertexAnthropicTransport
-transports, GoogleAuth
+transports, GoogleAuth, AzureAuth, BearerAuth
 dialects, openaiDialect, geminiDialect, anthropicDialect
 decodeGenerateUsage, decodeInteractionUsage, decodeChatUsage, decodeResponsesUsage
 decodeMessagesUsage

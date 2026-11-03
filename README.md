@@ -81,17 +81,19 @@ point of separating the two.
 | Transport | Dialect | Generation | Streaming | Models | Files | Tested against |
 |---|---|---|---|---|---|---|
 | `OpenAITransport` | `openai` | ✅ | ✅ | ✅ | ✅ | llm-mock, and live (`responses.create`, `test.connection`) |
-| `AzureTransport` — **Azure OpenAI, deployments API only**, `api-key` only | `openai` | ✅ | ✅ | ✅ | ✅ | **mocked `fetch` only** — never a live resource |
+| `AzureTransport` — **Azure OpenAI, deployments API only**, key or Entra ID | `openai` | ✅ | ✅ | ✅ | ✅ | **mocked `fetch` only** — never a live resource |
 | `OpenAICompatibleTransport` | `openai` | ✅ | ✅ | ⚠️ | ⚠️ | llm-mock |
 | `GeminiTransport` | `gemini` | ✅ | ✅ | ✅ | ✅ | llm-mock, and live (`responses.create`, translated request) |
 | `GeminiEnterpriseTransport` | `gemini` | ✅ | ✅ | ✅ | ⚠️ via Cloud Storage | llm-mock, and live (token, models URL, streaming, files) |
 | `AnthropicTransport` | `anthropic` | ✅ | ✅ | ✅ | ✅ | llm-mock, and live (`responses.create`, streaming, translated request, models) |
-| `FoundryAnthropicTransport` — **Claude in Microsoft Foundry**, key only | `anthropic` | ✅ | ✅ | ❌ no Models API there | ⚠️ per `hosting` | **llm-mock only** — never a live resource |
+| `FoundryAnthropicTransport` — **Claude in Microsoft Foundry**, key or Entra ID | `anthropic` | ✅ | ✅ | ❌ no Models API there | ⚠️ per `hosting` | **llm-mock only** — never a live resource |
 | `VertexAnthropicTransport` — **Claude on Vertex AI**, needs `encodeOptions.surface: 'anthropic.vertex'` | `anthropic` | ✅ | ✅ | ❌ no Models API there | ❌ no Files API there | **mocked `fetch` only** — never a live project |
 | **Bedrock** | `anthropic` | ❌ not planned | | | | |
 
-Authentication is a key on every transport except Gemini Enterprise, which does
-OAuth (below). **There is no Microsoft Entra ID support.**
+Authentication is a key everywhere, plus OAuth where the vendor offers it: Google
+on Gemini Enterprise and Vertex (below), and **Microsoft Entra ID on both Azure
+transports** — a service principal, a token, a callback, or the host's managed
+identity. Neither needs a dependency.
 
 #### Doors × dialects
 
@@ -103,9 +105,9 @@ doors, **three wire formats**. Everything is 3 dialects × N transports.
 |---|---|---|---|---|
 | OpenAI, official | `openai` | bearer key | `OpenAITransport` | ✅ live-tested |
 | OpenAI-compatible (DeepSeek, Perplexity, Groq, Ollama, OpenRouter, vLLM…) | `openai`, partially | bearer key, or none | `OpenAICompatibleTransport` | ✅ generation; models and files vendor-dependent |
-| Azure OpenAI, deployments API | `openai` | `api-key` | `AzureTransport` | ✅ unit-tested only, never live |
-| Azure OpenAI / Foundry, v1 route | `openai` | key as bearer, or Entra ID | `OpenAICompatibleTransport` pointed at it | ⚠️ unverified; Entra ❌ |
-| Claude in Microsoft Foundry | `anthropic` | `x-api-key`, or Entra ID | `FoundryAnthropicTransport` | ✅ llm-mock only, never live; Entra ❌ |
+| Azure OpenAI, deployments API | `openai` | `api-key`, or Entra ID | `AzureTransport` | ✅ unit-tested only, never live |
+| Azure OpenAI / Foundry, v1 route | `openai` | key as bearer, or Entra ID | `OpenAICompatibleTransport` pointed at it | ⚠️ unverified; Entra only as a token you mint with `AzureAuth` and pass as `apiKey` |
+| Claude in Microsoft Foundry | `anthropic` | `x-api-key`, or Entra ID | `FoundryAnthropicTransport` | ✅ llm-mock only, never live; Entra unit + mock (bearer) |
 | Gemini, AI Studio | `gemini` | `x-goog-api-key` | `GeminiTransport` | ✅ live-tested |
 | Gemini Enterprise (Vertex AI) | `gemini` | Google OAuth | `GeminiEnterpriseTransport` | ✅ live-tested |
 | Claude on Vertex AI (Google managed) | `anthropic`, on its `anthropic.vertex` surface | Google OAuth | `VertexAnthropicTransport` | ✅ unit-tested only, never live |
@@ -153,7 +155,7 @@ on Helix's two axes:
 There is no `FoundryTransport` because Foundry is not one wire format: a transport
 answers `dialect` with a single value, and these doors need two. The honest shape
 is one transport per door — `AzureTransport` and `FoundryAnthropicTransport` are
-two of them; `/openai/v1` with Entra ID is the one actually missing.
+two of them; `/openai/v1` as a transport of its own is the one actually missing.
 
 **What you can do with a Foundry resource right now**
 
@@ -171,10 +173,11 @@ two of them; `/openai/v1` with Entra ID is the one actually missing.
   });
   ```
 
-- `FoundryAnthropicTransport` with an API key against the `/anthropic` door:
-  generation and streaming for **Claude deployments**, through the unmodified
-  `anthropic` dialect. Verified against llm-mock's `/anthropic/v1` — the same
-  prefix a real resource serves — **but never against a real resource.**
+- `FoundryAnthropicTransport` against the `/anthropic` door, with a key or with
+  Entra ID: generation and streaming for **Claude deployments**, through the
+  unmodified `anthropic` dialect. Verified against llm-mock's `/anthropic/v1` —
+  the same prefix a real resource serves, with `x-api-key` and with a bearer —
+  **but never against a real resource.**
 
   ```ts
   new FoundryAnthropicTransport({
@@ -184,11 +187,50 @@ two of them; `/openai/v1` with Entra ID is the one actually missing.
   });
   ```
 
+**Microsoft Entra ID**, on both `AzureTransport` and `FoundryAnthropicTransport`.
+Leave `apiKey` out and the transport sends `Authorization: Bearer` instead,
+minted by `AzureAuth` in one of four ways — the same four as Google's, without
+the cryptography:
+
+```ts
+const where = { resource: '<resource>' };
+
+// A service principal: tenant, client id and secret. One POST, no JWT.
+new FoundryAnthropicTransport({ ...where, credentials: { tenantId, clientId, clientSecret } });
+
+// A token you already have — `az account get-access-token --scope https://ai.azure.com/.default`.
+new FoundryAnthropicTransport({ ...where, accessToken });
+
+// Delegation: anything @azure/identity can do, Workload Identity on AKS included.
+const credential = new DefaultAzureCredential();
+new FoundryAnthropicTransport({
+  ...where,
+  getAccessToken: async () => {
+    const t = await credential.getToken('https://ai.azure.com/.default');
+    return { token: t.token, expiresAt: t.expiresOnTimestamp };
+  },
+});
+
+// Nothing: the host's managed identity. IMDS on a VM; the IDENTITY_ENDPOINT the
+// platform publishes on App Service, Functions and Container Apps.
+new FoundryAnthropicTransport(where);
+```
+
+The scope is the transport's — `https://ai.azure.com/.default` for Foundry,
+`https://cognitiveservices.azure.com/.default` for Azure OpenAI — and `scope`
+overrides it. A key **and** an Entra credential together is refused in the
+constructor. Nothing configured is not an error: it is the managed identity path,
+and off Azure it fails at the first request with a message naming the other
+three ways in. The managed identity probe has a one-second timeout, because
+`169.254.169.254` hangs rather than refuses when there is no Azure behind it.
+
+Not covered: AKS Workload Identity and Azure Arc natively (both read files; go
+through `getAccessToken`), certificate-based service principals, and **any live
+verification** — unit tests with a mocked `fetch`, and the mock tier with a
+static bearer, are all that has run.
+
 **What you cannot do**
 
-- **Authenticate with Microsoft Entra ID.** Key only, on both doors. That rules
-  out resources with keys disabled and the Claude Mythos models, which accept
-  Entra only.
 - **List models on the Claude door.** Microsoft documents no Models API there, so
   `capabilities.models` is `false` and `test.connection()` — which lists models —
   answers `false` even with a working key.
@@ -207,6 +249,9 @@ two of them; `/openai/v1` with Entra ID is the one actually missing.
   not live-tested.
 - `responses.get` / `.cancel` / `.delete` would 404 even once the `openai` dialect
   implements them: `/v1/responses/{id}` is not among the rewritten paths.
+- Any `authorization`, `x-api-key` or `api-key` that arrived on the envelope is
+  stripped before ours is added — in key mode too, which closes a gap that
+  predates Entra support: a proxied client's `Authorization` used to travel on.
 - No live test exists. Everything above is "the URL we build looks right".
 
 **Specifics of `FoundryAnthropicTransport`**

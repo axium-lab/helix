@@ -598,11 +598,16 @@ describe.skipIf(SKIP_MOCK)('streaming proxy over real HTTP', () => {
 });
 
 describe.skipIf(SKIP_MOCK)('Foundry Anthropic streaming against llm-mock', () => {
-  it(
-    'streams through the /anthropic prefix and accumulates to a response',
-    async () => {
+  // Both credential families, since the mock accepts the same key as
+  // `x-api-key` and as a bearer — the latter standing in for Entra ID.
+  it.each([
+    ['x-api-key', { apiKey: MOCK.apiKey }],
+    ['a bearer token', { accessToken: MOCK.apiKey }],
+  ] as const)(
+    'streams through the /anthropic prefix with %s and accumulates to a response',
+    async (_label, credential) => {
       const helix = new Helix({
-        transport: new FoundryAnthropicTransport({ apiKey: MOCK.apiKey, baseUrl: MOCK.root }),
+        transport: new FoundryAnthropicTransport({ ...credential, baseUrl: MOCK.root }),
       });
       const events: HelixEvent[] = [];
       for await (const event of helix.responses.stream({

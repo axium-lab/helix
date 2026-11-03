@@ -345,3 +345,60 @@ describe('AzureTransport — zero translation code', () => {
     });
   });
 });
+
+describe('AzureTransport — Microsoft Entra ID', () => {
+  const CHAT = {
+    method: 'POST' as const,
+    path: '/v1/chat/completions',
+    body: { model: 'my-deployment' },
+  };
+
+  it('sends a bearer token instead of api-key when no key is configured', async () => {
+    const prepared = await new AzureTransport({
+      baseUrl: config.baseUrl,
+      apiVersion: config.apiVersion,
+      accessToken: 'eyJ.static',
+    }).prepare(CHAT);
+
+    expect(prepared.headers?.authorization).toBe('Bearer eyJ.static');
+    expect(prepared.headers?.['api-key']).toBeUndefined();
+    expect(prepared.query?.['api-version']).toBe(config.apiVersion);
+  });
+
+  it('mints for the Cognitive Services scope, not the Foundry one', async () => {
+    const fetchImpl = vi.fn(async (url: string, _init?: Init) =>
+      url.includes('login.microsoftonline.com')
+        ? new Response(JSON.stringify({ access_token: 'eyJ.entra', expires_in: 3599 }), { status: 200 })
+        : new Response(JSON.stringify({ ok: true }), { status: 200 }),
+    );
+    await new AzureTransport({
+      baseUrl: config.baseUrl,
+      apiVersion: config.apiVersion,
+      credentials: { tenantId: 'tenant', clientId: 'client', clientSecret: 'secret' },
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    }).send(CHAT);
+
+    const form = new URLSearchParams(fetchImpl.mock.calls[0]?.[1]?.body ?? '');
+    expect(form.get('scope')).toBe('https://cognitiveservices.azure.com/.default');
+    expect(fetchImpl.mock.calls[1]?.[0]).toContain('/openai/deployments/my-deployment/chat/completions');
+    expect(fetchImpl.mock.calls[1]?.[1]?.headers.authorization).toBe('Bearer eyJ.entra');
+    expect(fetchImpl.mock.calls[1]?.[1]?.headers['api-key']).toBeUndefined();
+  });
+
+  it('never forwards a credential that arrived on the envelope', async () => {
+    // New with Entra support, and closing a gap that predates it: in key mode a
+    // client's `Authorization` used to travel on to the resource untouched.
+    const prepared = await new AzureTransport(config).prepare({
+      ...CHAT,
+      headers: { Authorization: 'Bearer theirs', 'Api-Key': 'theirs', 'X-Api-Key': 'theirs' },
+    });
+
+    expect(prepared.headers?.['api-key']).toBe('azure-key');
+    expect(prepared.headers?.authorization).toBeUndefined();
+    expect(prepared.headers?.['x-api-key']).toBeUndefined();
+  });
+
+  it('refuses a key and an Entra credential together', () => {
+    expect(() => new AzureTransport({ ...config, accessToken: 'tok' })).toThrow(/not both/);
+  });
+});

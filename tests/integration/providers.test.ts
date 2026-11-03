@@ -30,6 +30,19 @@ const GEMINI_KEY = process.env.HELIX_GEMINI_API_KEY ?? '';
 const ANTHROPIC_KEY = process.env.HELIX_ANTHROPIC_API_KEY ?? '';
 const FOUNDRY_KEY = process.env.HELIX_FOUNDRY_API_KEY ?? '';
 /**
+ * The Entra ID alternatives to the key: a token already minted (`az account
+ * get-access-token --scope https://ai.azure.com/.default`), or a service
+ * principal to mint one from. The suite runs with whichever is set.
+ */
+const FOUNDRY_ACCESS_TOKEN = process.env.HELIX_FOUNDRY_ACCESS_TOKEN ?? '';
+const FOUNDRY_TENANT_ID = process.env.HELIX_FOUNDRY_TENANT_ID ?? '';
+const FOUNDRY_CLIENT_ID = process.env.HELIX_FOUNDRY_CLIENT_ID ?? '';
+const FOUNDRY_CLIENT_SECRET = process.env.HELIX_FOUNDRY_CLIENT_SECRET ?? '';
+const FOUNDRY_SERVICE_PRINCIPAL =
+  FOUNDRY_TENANT_ID !== '' && FOUNDRY_CLIENT_ID !== '' && FOUNDRY_CLIENT_SECRET !== '';
+const FOUNDRY_CREDENTIAL_CONFIGURED =
+  FOUNDRY_KEY !== '' || FOUNDRY_ACCESS_TOKEN !== '' || FOUNDRY_SERVICE_PRINCIPAL;
+/**
  * Opt-in: Claude on Vertex reuses the Gemini Enterprise project and service
  * account, but only runs when a model is named, because Claude has to be
  * enabled in that project's Model Garden first.
@@ -440,12 +453,28 @@ describe('integration tier', () => {
   });
 });
 
-describe.skipIf(FOUNDRY_KEY === '' || FOUNDRY_RESOURCE === '')('Claude in Microsoft Foundry, live', () => {
+describe.skipIf(!FOUNDRY_CREDENTIAL_CONFIGURED || FOUNDRY_RESOURCE === '')('Claude in Microsoft Foundry, live', () => {
+  // Key first, then a minted token, then a service principal: the one form of
+  // credential the environment provides. A key and an Entra credential together
+  // would be refused by the constructor, so only one is ever passed.
+  const credential = () =>
+    FOUNDRY_KEY !== ''
+      ? { apiKey: FOUNDRY_KEY }
+      : FOUNDRY_ACCESS_TOKEN !== ''
+        ? { accessToken: FOUNDRY_ACCESS_TOKEN }
+        : {
+            credentials: {
+              tenantId: FOUNDRY_TENANT_ID,
+              clientId: FOUNDRY_CLIENT_ID,
+              clientSecret: FOUNDRY_CLIENT_SECRET,
+            },
+          };
+
   // Built per test, not per suite: the transport validates `resource` in its
   // constructor, and a skipped suite still runs this callback.
   const foundry = () =>
     new Helix({
-      transport: new FoundryAnthropicTransport({ apiKey: FOUNDRY_KEY, resource: FOUNDRY_RESOURCE }),
+      transport: new FoundryAnthropicTransport({ ...credential(), resource: FOUNDRY_RESOURCE }),
     });
 
   // Same rule as Anthropic proper: Claude 5.x models reject `temperature`.
