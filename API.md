@@ -420,7 +420,7 @@ interface HelixRequest {
   presence_penalty?: number;
   frequency_penalty?: number;
   text?: { format?: HelixResponseFormat };
-  reasoning?: { effort?: 'low' | 'medium' | 'high'; max_tokens?: number };
+  reasoning?: { effort?: 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'; max_tokens?: number };
   user?: string;
   /** Whatever the source dialect did not recognise, kept verbatim. */
   passthrough?: Record<string, unknown>;

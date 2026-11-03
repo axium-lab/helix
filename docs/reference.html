@@ -82,7 +82,7 @@
   presence_penalty?: <span class="tok-type">number</span>;
   frequency_penalty?: <span class="tok-type">number</span>;
   text?: { format?: <span class="tok-type">HelixResponseFormat</span> };
-  reasoning?: { effort?: <span class="tok-str">'low'</span> | <span class="tok-str">'medium'</span> | <span class="tok-str">'high'</span>; max_tokens?: <span class="tok-type">number</span> };
+  reasoning?: { effort?: <span class="tok-str">'minimal'</span> | <span class="tok-str">'low'</span> | <span class="tok-str">'medium'</span> | <span class="tok-str">'high'</span> | <span class="tok-str">'xhigh'</span> | <span class="tok-str">'max'</span>; max_tokens?: <span class="tok-type">number</span> };
   user?: <span class="tok-type">string</span>;
   <span class="tok-com">/** Whatever the source dialect did not recognise, kept verbatim. */</span>
   passthrough?: <span class="tok-type">Record</span>&lt;<span class="tok-type">string</span>, <span class="tok-type">unknown</span>&gt;;
@@ -151,7 +151,7 @@
       <table>
         <thead><tr><th>Type</th><th>Values</th></tr></thead>
         <tbody>
-          <tr><td><code>HelixFinishReason</code></td><td><code>'end_turn'</code> · <code>'max_tokens'</code> · <code>'stop_sequence'</code> · <code>'tool_use'</code> · <code>'content_filter'</code> · <code>'refusal'</code> · <code>'error'</code></td></tr>
+          <tr><td><code>HelixFinishReason</code></td><td><code>'end_turn'</code> · <code>'max_tokens'</code> · <code>'stop_sequence'</code> · <code>'tool_use'</code> · <code>'content_filter'</code> · <code>'refusal'</code> · <code>'context_window_exceeded'</code> · <code>'error'</code></td></tr>
           <tr><td><code>HelixResponseStatus</code></td><td><code>'completed'</code> · <code>'incomplete'</code> · <code>'in_progress'</code> · <code>'failed'</code> — <code>queued</code> collapses into <code>in_progress</code>, <code>cancelled</code> into <code>failed</code></td></tr>
           <tr><td><code>HelixUsage</code></td><td><code>{ input_tokens; output_tokens; total_tokens }</code> — all required, defaulting to <code>0</code>. Optional <code>input_tokens_details</code> (<code>cached_tokens</code>, <code>tool_use_tokens</code>, <code>audio_tokens</code>) and <code>output_tokens_details</code> (<code>reasoning_tokens</code>, <code>audio_tokens</code>). The per-modality breakdown arrays are not modelled and stay in <code>metadata.raw</code>.</td></tr>
           <tr><td><code>OutputItem</code></td><td><code>OutputMessage</code>. A union of one, kept as a union so adding kinds later is not a shape change.</td></tr>
@@ -297,7 +297,7 @@ HelixUsage, HelixResponseStatus, HelixFinishReason
 
 <span class="tok-com">// usage mappers — provider vocabulary → HelixUsage, without the IR round trip</span>
 decodeGenerateUsage, decodeInteractionUsage, decodeChatUsage, decodeResponsesUsage
-emptyUsage
+decodeMessagesUsage, emptyUsage
 
 <span class="tok-com">// streaming</span>
 HelixEvent, HelixEventType, HelixDelta, ResponseStartEvent, ContentStartEvent

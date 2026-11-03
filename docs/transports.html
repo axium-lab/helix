@@ -49,6 +49,7 @@
       <li><a href="#azure">Azure</a></li>
       <li><a href="#gemini">Gemini</a></li>
       <li><a href="#gemini-enterprise">Gemini Enterprise</a></li>
+      <li><a href="#anthropic">Anthropic</a></li>
       <li><a href="#compatible">OpenAI-compatible</a></li>
     </ul>
     <p class="toc-group">Behaviour</p>
@@ -89,10 +90,6 @@ transports.<span class="tok-fn">gemini</span>({ apiKey });
 transports.<span class="tok-fn">azure</span>({ apiKey, baseUrl, apiVersion });
 transports.<span class="tok-fn">geminiEnterprise</span>({ projectId, location, credentials });
 transports.<span class="tok-fn">anthropic</span>({ apiKey });</code></pre>
-      <p><code>AnthropicTransport</code> sends the key as <code>Authorization: Bearer</code>, keeps the
-      <code>anthropic-version</code> the dialect wrote unless <code>apiVersion</code> overrides it, and adds
-      <code>anthropic-beta</code> (<code>betas</code>) and <code>anthropic-workspace-id</code> (<code>workspaceId</code>)
-      only when configured. It reports <code>responseState: false</code>: the Messages API stores nothing.</p>
     </section>
 
     <section id="shared">
@@ -206,6 +203,37 @@ transports.<span class="tok-fn">anthropic</span>({ apiKey });</code></pre>
         by the <code>:verb</code> suffix. Same shape as Azure's hardcoded deployments api-version; do not "modernise" it
         without checking against a live project.
       </div>
+    </section>
+
+    <section id="anthropic">
+      <h2>Anthropic</h2>
+      <p class="section-sub">The first of the four endpoints that speak the <code>anthropic</code> dialect. As short as <code>OpenAITransport</code>: a bearer key, the base URL, and three optional headers. The decisions live in the dialect.</p>
+<pre><code><span class="tok-key">new</span> <span class="tok-fn">AnthropicTransport</span>({
+  apiKey: process.env.ANTHROPIC_API_KEY!,
+  apiVersion: <span class="tok-str">'2026-10-21'</span>,       <span class="tok-com">// overrides the anthropic-version the dialect writes</span>
+  betas: [<span class="tok-str">'files-api-2025-04-14'</span>], <span class="tok-com">// joined with commas into anthropic-beta</span>
+  workspaceId: <span class="tok-str">'wrkspc_…'</span>,          <span class="tok-com">// anthropic-workspace-id, for a key not scoped to one workspace</span>
+});</code></pre>
+      <table>
+        <thead><tr><th>Option</th><th>Required</th><th>Notes</th></tr></thead>
+        <tbody>
+          <tr><td><code>apiKey</code></td><td><span class="badge ok">yes</span></td><td>Sent as <code>Authorization: Bearer …</code>. Any <code>authorization</code> or <code>x-api-key</code> that arrived on the envelope is stripped first.</td></tr>
+          <tr><td><code>baseUrl</code></td><td><span class="badge soon">no</span></td><td>Defaults to <code>https://api.anthropic.com</code></td></tr>
+          <tr><td><code>apiVersion</code></td><td><span class="badge soon">no</span></td><td>Replaces the <code>anthropic-version</code> header the dialect wrote</td></tr>
+          <tr><td><code>betas</code></td><td><span class="badge soon">no</span></td><td><code>anthropic-beta</code>, header only when non-empty</td></tr>
+          <tr><td><code>workspaceId</code></td><td><span class="badge soon">no</span></td><td><code>anthropic-workspace-id</code>, header only when set</td></tr>
+        </tbody>
+      </table>
+      <p>It reports <code>responseState: false</code>: the Messages API stores nothing, so <code>responses.get</code>, <code>cancel</code> and <code>delete</code> are refused with <code>invalid_request</code>.</p>
+      <div class="note">
+        <strong>The dialect writes <code>anthropic-version: 2023-06-01</code>, not the current <code>2026-10-21</code>.</strong>
+        On the newer version <code>temperature</code>, <code>top_p</code> and <code>top_k</code> are a 400 on every model, and a
+        request translated from OpenAI or Gemini routinely carries one. Set <code>apiVersion</code> to opt in, and strip the
+        three yourself. Current models reject sampling parameters regardless of version — measured 2026-11-02 against
+        <code>claude-haiku-5-5</code> — and the dialect sends what it was given; that rule belongs to the model.
+      </div>
+      <h3>Four endpoints, one transport so far</h3>
+      <p>The same wire format reaches Anthropic itself, Claude in Microsoft Foundry, Claude on Vertex AI and Claude on Bedrock. Only the first has a transport. Foundry (phase 2) and Vertex (phase 3) are each a transport away, with no translation code to write; Bedrock is not planned. The <a href="dialects.html#asymmetries">dialect page</a> lists what the Messages wire does and does not carry.</p>
     </section>
 
     <section id="compatible">

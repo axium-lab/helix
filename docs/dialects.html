@@ -263,7 +263,7 @@ res.<span class="tok-fn">status</span>(out.status).<span class="tok-fn">json</sp
 
     <section id="asymmetries">
       <h2>Known asymmetries</h2>
-      <p class="section-sub">Real divergences between OpenAI and Gemini, each captured in a test fixture. These are the reason the IR looks the way it does — not hypotheticals.</p>
+      <p class="section-sub">Real divergences between OpenAI, Gemini and Anthropic, each captured in a test fixture. These are the reason the IR looks the way it does — not hypotheticals.</p>
       <table>
         <thead><tr><th>What differs</th><th>How the IR handles it</th></tr></thead>
         <tbody>
@@ -298,6 +298,34 @@ res.<span class="tok-fn">status</span>(out.status).<span class="tok-fn">json</sp
           <tr>
             <td><strong>Response schemas.</strong> OpenAI names them and has a <code>strict</code> flag; Gemini's are unnamed, have no <code>strict</code>, and split across <code>responseMimeType</code> + <code>responseSchema</code>. <em>Asymmetry 9 — found after the fixtures README, covered by the Gemini dialect tests.</em></td>
             <td><code>HelixResponseFormat</code> keeps the OpenAI shape. Encoding to Gemini drops the name and <code>strict</code> with warnings; decoding from it supplies the placeholder name <code>response</code>. See <a href="sdk.html#structured">structured output</a>.</td>
+          </tr>
+          <tr>
+            <td><strong><code>max_tokens</code> is required on the Messages wire</strong>; the IR's <code>max_output_tokens</code> is not.</td>
+            <td>A request without one goes out with <code>8192</code> and a <code>lossy_conversion</code> warning.</td>
+          </tr>
+          <tr>
+            <td><strong>Cached input tokens.</strong> Anthropic's <code>input_tokens</code> counts only <em>uncached</em> tokens; OpenAI and Gemini include them.</td>
+            <td>Decoding adds the cache creation and cache read counts back in, so <code>input_tokens</code> means the same thing on every wire and <code>cached_tokens</code> reports the reads.</td>
+          </tr>
+          <tr>
+            <td><strong>Thinking blocks carry a <code>signature</code></strong> that must be replayed, and <code>redacted_thinking</code> has no text.</td>
+            <td><code>OutputReasoning</code> round-trips the signature; a redacted block becomes a reasoning part with no <code>text</code>. A reasoning part <em>without</em> a signature — one that came from OpenAI — is dropped with a warning, because Anthropic rejects it.</td>
+          </tr>
+          <tr>
+            <td><strong>Refusals, again.</strong> Anthropic's refusal is a stop reason plus <code>stop_details</code>, with no content block at all.</td>
+            <td>Same rule as Gemini: the fact lives in <code>finish_reason</code>. When <code>stop_details.explanation</code> is present it becomes an <code>OutputRefusal</code> part, so an OpenAI client still gets words.</td>
+          </tr>
+          <tr>
+            <td><strong>Tool results live in a <code>user</code> turn</strong>, with an explicit <code>is_error</code>; OpenAI has a <code>tool</code> role and no error flag.</td>
+            <td><code>InputToolResult.is_error</code> is carried through. The <code>tool_choice</code> object also carries <code>disable_parallel_tool_use</code>.</td>
+          </tr>
+          <tr>
+            <td><strong>Two stop reasons the IR had no word for.</strong> <code>model_context_window_exceeded</code> and <code>pause_turn</code>.</td>
+            <td>The first is <code>context_window_exceeded</code>, which OpenAI and Gemini encode as their length cut-off. <code>pause_turn</code> decodes as <code>end_turn</code> with <code>status: "incomplete"</code>; the exact value stays in <code>metadata.raw</code>.</td>
+          </tr>
+          <tr>
+            <td><strong>Not carried from the Messages wire.</strong> Server and Anthropic-defined tools (<code>web_search_*</code>, <code>bash_*</code>, <code>code_execution_*</code>…), server tool result blocks, citations, per-block <code>cache_control</code>, and the <code>anthropic-beta</code> header of an inbound request.</td>
+            <td>All six are listed at the bottom of <code>src/dialects/anthropic/index.ts</code>. Unlike Gemini's native tools, the server tools do not survive a same-dialect round trip.</td>
           </tr>
         </tbody>
       </table>
