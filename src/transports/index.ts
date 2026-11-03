@@ -4,7 +4,8 @@
  * One per endpoint, not one per provider — the distinction that dissolves v0.1's
  * combinatorial explosion. Azure and Gemini Enterprise are transports over existing
  * dialects, not dialects of their own, and both are now built: between them they
- * add two endpoints and zero lines of translation.
+ * add two endpoints and zero lines of translation. Claude in Microsoft Foundry is
+ * the third of the kind — the `anthropic` dialect behind an Azure address.
  *
  * ## Layout
  *
@@ -34,6 +35,11 @@ import { GeminiEnterpriseTransport } from './google/enterprise.js';
 import type { GeminiEnterpriseTransportConfig } from './google/enterprise.js';
 import { AnthropicTransport } from './anthropic/anthropic.js';
 import type { AnthropicTransportConfig } from './anthropic/anthropic.js';
+import { FoundryAnthropicTransport } from './azure/foundry-anthropic.js';
+import type {
+  FoundryAnthropicTransportConfig,
+  FoundryHosting,
+} from './azure/foundry-anthropic.js';
 
 export type { Transport } from './transport.js';
 export { HttpTransport } from './base.js';
@@ -46,6 +52,7 @@ export {
   AzureTransport,
   GeminiEnterpriseTransport,
   AnthropicTransport,
+  FoundryAnthropicTransport,
 };
 export type {
   OpenAITransportConfig,
@@ -54,6 +61,8 @@ export type {
   AzureTransportConfig,
   GeminiEnterpriseTransportConfig,
   AnthropicTransportConfig,
+  FoundryAnthropicTransportConfig,
+  FoundryHosting,
 };
 
 /**
@@ -85,4 +94,6 @@ export const transports = {
   geminiEnterprise: (config: GeminiEnterpriseTransportConfig) =>
     new GeminiEnterpriseTransport(config),
   anthropic: (config: AnthropicTransportConfig) => new AnthropicTransport(config),
+  foundryAnthropic: (config: FoundryAnthropicTransportConfig) =>
+    new FoundryAnthropicTransport(config),
 } as const;

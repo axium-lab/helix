@@ -4,6 +4,7 @@ import {
   OpenAICompatibleTransport,
   GeminiTransport,
   AnthropicTransport,
+  FoundryAnthropicTransport,
   parseSse,
 } from '../../src/transports/index.js';
 import type { SseFrame } from '../../src/transports/index.js';
@@ -591,6 +592,34 @@ describe.skipIf(SKIP_MOCK)('streaming proxy over real HTTP', () => {
       expect(payloads[payloads.length - 1]?.candidates[0].finishReason).toBe(
         'STOP',
       );
+    },
+    NETWORK_TIMEOUT_MS,
+  );
+});
+
+describe.skipIf(SKIP_MOCK)('Foundry Anthropic streaming against llm-mock', () => {
+  it(
+    'streams through the /anthropic prefix and accumulates to a response',
+    async () => {
+      const helix = new Helix({
+        transport: new FoundryAnthropicTransport({ apiKey: MOCK.apiKey, baseUrl: MOCK.root }),
+      });
+      const events: HelixEvent[] = [];
+      for await (const event of helix.responses.stream({
+        model: 'claude-haiku-5-5',
+        input: [{ role: 'user', content: [{ type: 'input_text', text: 'Say hello.' }] }],
+        max_output_tokens: 32,
+      })) {
+        events.push(event);
+      }
+
+      const last = events[events.length - 1];
+      expect(last?.type).toBe('response.done');
+      if (last?.type === 'response.done') {
+        expect(last.response.status).toBe('completed');
+        expect(last.response.output_text).toContain('Say hello.');
+        expect(last.response.metadata.provider).toBe('anthropic');
+      }
     },
     NETWORK_TIMEOUT_MS,
   );

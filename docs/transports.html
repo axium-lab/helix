@@ -50,6 +50,7 @@
       <li><a href="#gemini">Gemini</a></li>
       <li><a href="#gemini-enterprise">Gemini Enterprise</a></li>
       <li><a href="#anthropic">Anthropic</a></li>
+      <li><a href="#foundry-anthropic">Claude in Foundry</a></li>
       <li><a href="#compatible">OpenAI-compatible</a></li>
     </ul>
     <p class="toc-group">Behaviour</p>
@@ -67,7 +68,7 @@
   <main>
     <section id="available">
       <h2>What ships</h2>
-      <p class="section-sub">Six today. Each states which dialect it speaks — the single field that pairs a courier with a translator.</p>
+      <p class="section-sub">Seven today. Each states which dialect it speaks — the single field that pairs a courier with a translator.</p>
       <div class="table-scroll">
       <table>
         <thead><tr><th>Class</th><th>Dialect</th><th>Default base URL</th></tr></thead>
@@ -78,6 +79,7 @@
           <tr><td><code>OpenAICompatibleTransport</code></td><td><code>openai</code></td><td><span class="dash">— required</span></td></tr>
           <tr><td><code>GeminiEnterpriseTransport</code></td><td><code>gemini</code></td><td><span class="dash">— regional, built from the project</span></td></tr>
           <tr><td><code>AnthropicTransport</code></td><td><code>anthropic</code></td><td><code>https://api.anthropic.com</code></td></tr>
+          <tr><td><code>FoundryAnthropicTransport</code></td><td><code>anthropic</code></td><td><span class="dash">— built from <code>resource</code></span></td></tr>
         </tbody>
       </table>
       </div>
@@ -89,7 +91,8 @@ transports.<span class="tok-fn">openaiCompatible</span>({ baseUrl, apiKey });
 transports.<span class="tok-fn">gemini</span>({ apiKey });
 transports.<span class="tok-fn">azure</span>({ apiKey, baseUrl, apiVersion });
 transports.<span class="tok-fn">geminiEnterprise</span>({ projectId, location, credentials });
-transports.<span class="tok-fn">anthropic</span>({ apiKey });</code></pre>
+transports.<span class="tok-fn">anthropic</span>({ apiKey });
+transports.<span class="tok-fn">foundryAnthropic</span>({ apiKey, resource });</code></pre>
     </section>
 
     <section id="shared">
@@ -232,8 +235,32 @@ transports.<span class="tok-fn">anthropic</span>({ apiKey });</code></pre>
         three yourself. Current models reject sampling parameters regardless of version — measured 2026-11-02 against
         <code>claude-haiku-5-5</code> — and the dialect sends what it was given; that rule belongs to the model.
       </div>
-      <h3>Four endpoints, one transport so far</h3>
-      <p>The same wire format reaches Anthropic itself, Claude in Microsoft Foundry, Claude on Vertex AI and Claude on Bedrock. Only the first has a transport. Foundry (phase 2) and Vertex (phase 3) are each a transport away, with no translation code to write; Bedrock is not planned. The <a href="dialects.html#asymmetries">dialect page</a> lists what the Messages wire does and does not carry.</p>
+      <h3>Four endpoints, two transports so far</h3>
+      <p>The same wire format reaches Anthropic itself, Claude in Microsoft Foundry, Claude on Vertex AI and Claude on Bedrock. The first two have a transport — <a href="#foundry-anthropic">Foundry below</a>. Vertex (phase 3) is a transport away, with no translation code to write; Bedrock is not planned. The <a href="dialects.html#asymmetries">dialect page</a> lists what the Messages wire does and does not carry.</p>
+    </section>
+
+    <section id="foundry-anthropic">
+      <h2>Claude in Microsoft Foundry</h2>
+      <p class="section-sub">The <code>anthropic</code> dialect behind an Azure address — what <code>AzureTransport</code> is to <code>openai</code>. Same body, same version header, same events; what differs is the host, the credential, and what the resource does not serve.</p>
+<pre><code><span class="tok-key">new</span> <span class="tok-fn">FoundryAnthropicTransport</span>({
+  apiKey: process.env.FOUNDRY_API_KEY!,   <span class="tok-com">// sent as x-api-key</span>
+  resource: <span class="tok-str">'my-resource'</span>,              <span class="tok-com">// → https://my-resource.services.ai.azure.com</span>
+  hosting: <span class="tok-str">'azure'</span>,                    <span class="tok-com">// the default; 'anthropic' turns files on</span>
+});</code></pre>
+      <table>
+        <thead><tr><th>Option</th><th>Required</th><th>Notes</th></tr></thead>
+        <tbody>
+          <tr><td><code>apiKey</code></td><td><span class="badge ok">yes</span></td><td>Sent as <code>x-api-key</code>. Any <code>authorization</code>, <code>x-api-key</code> or <code>api-key</code> on the envelope is stripped first.</td></tr>
+          <tr><td><code>resource</code></td><td><span class="badge warn">one of</span></td><td>The bare resource name; the host is built from it.</td></tr>
+          <tr><td><code>baseUrl</code></td><td><span class="badge warn">one of</span></td><td>The origin instead. A trailing <code>/anthropic</code> or <code>/anthropic/v1</code>, as the SDK and portal show it, is trimmed — the transport adds the prefix itself.</td></tr>
+          <tr><td><code>hosting</code></td><td><span class="badge soon">no</span></td><td><code>'azure'</code> (default, Microsoft's too) or <code>'anthropic'</code>. Decides <code>capabilities.files</code>.</td></tr>
+          <tr><td><code>apiVersion</code>, <code>betas</code></td><td><span class="badge soon">no</span></td><td>As on <code>AnthropicTransport</code>. No <code>workspaceId</code>: that is a concept of Anthropic's own API.</td></tr>
+        </tbody>
+      </table>
+      <p>Two things Microsoft documents the door does not serve, both on <code>capabilities</code>: <strong>no Models API</strong> on any deployment, so <code>models: false</code> and <code>test.connection()</code> reads <code>false</code> even with a working key; and <strong>no Files API on deployments hosted on Azure</strong>, so with the default <code>hosting</code> a file operation is refused with <code>invalid_request</code> before any bytes leave. <code>body.model</code> is the <em>deployment name</em>, which the portal defaults to the model id — and unlike Azure OpenAI, the transport never reads it.</p>
+      <div class="note">
+        <strong>Verified against llm-mock only.</strong> The mock serves <code>/anthropic/v1</code> at its root and accepts <code>x-api-key</code>, so the URL and credential under test are the ones a real resource would receive — but no real resource has answered yet. Microsoft Entra ID is not supported.
+      </div>
     </section>
 
     <section id="compatible">

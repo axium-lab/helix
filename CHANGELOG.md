@@ -8,6 +8,27 @@ with pre-1.0 conventions: minor bumps signal BREAKING changes; patch bumps are s
 
 ## [Unreleased]
 
+### Added
+
+- **`FoundryAnthropicTransport`** — Claude in Microsoft Foundry, the second of the
+  four endpoints that speak the `anthropic` dialect (phase 2 of three). Not a line
+  of translation: it prefixes `/anthropic` to the dialect's paths, sends the key as
+  `x-api-key`, and builds the host from `resource`
+  (`https://{resource}.services.ai.azure.com`) or takes `baseUrl`, never both.
+  `body.model` is the deployment name, and the transport does not read it.
+
+  What the door does not serve lands on `capabilities`: `models: false` (Microsoft
+  documents no Models API on Foundry, so `test.connection()` answers `false` there)
+  and `files` from the new `hosting` option — `'azure'`, the default, has no Files
+  API and a file operation is refused with `invalid_request` before any bytes
+  leave; `'anthropic'` has one. `apiVersion` and `betas` work as on
+  `AnthropicTransport`; there is no `workspaceId`. Entra ID is still unsupported.
+
+  Verified against llm-mock's `/anthropic/v1` with `x-api-key` — generation,
+  streaming and the 401 shape. **Never run against a real Foundry resource**; the
+  integration suite exists and self-skips without `HELIX_FOUNDRY_API_KEY` and
+  `HELIX_FOUNDRY_RESOURCE`.
+
 ## [0.4.0] — 2026-11-03
 
 ### Added

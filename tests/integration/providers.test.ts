@@ -5,6 +5,7 @@ import {
   GeminiTransport,
   GeminiEnterpriseTransport,
   AnthropicTransport,
+  FoundryAnthropicTransport,
 } from '../../src/transports/index.js';
 import type { HelixRequest } from '../../src/core/index.js';
 
@@ -26,6 +27,10 @@ import type { HelixRequest } from '../../src/core/index.js';
 const OPENAI_KEY = process.env.HELIX_OPENAI_API_KEY ?? '';
 const GEMINI_KEY = process.env.HELIX_GEMINI_API_KEY ?? '';
 const ANTHROPIC_KEY = process.env.HELIX_ANTHROPIC_API_KEY ?? '';
+const FOUNDRY_KEY = process.env.HELIX_FOUNDRY_API_KEY ?? '';
+const FOUNDRY_RESOURCE = process.env.HELIX_FOUNDRY_RESOURCE ?? '';
+/** A deployment name, which defaults to the model id in the Foundry portal. */
+const FOUNDRY_DEPLOYMENT = process.env.HELIX_FOUNDRY_DEPLOYMENT ?? 'claude-haiku-5-5';
 const GEMINI_ENTERPRISE_PROJECT = process.env.HELIX_GEMINI_ENTERPRISE_PROJECT ?? '';
 const GEMINI_ENTERPRISE_CREDENTIALS = process.env.HELIX_GEMINI_ENTERPRISE_CREDENTIALS ?? '';
 const GEMINI_ENTERPRISE_LOCATION = process.env.HELIX_GEMINI_ENTERPRISE_LOCATION ?? 'us-central1';
@@ -424,4 +429,65 @@ describe('integration tier', () => {
     }
     expect(configured.length).toBeGreaterThanOrEqual(0);
   });
+});
+
+describe.skipIf(FOUNDRY_KEY === '' || FOUNDRY_RESOURCE === '')('Claude in Microsoft Foundry, live', () => {
+  // Built per test, not per suite: the transport validates `resource` in its
+  // constructor, and a skipped suite still runs this callback.
+  const foundry = () =>
+    new Helix({
+      transport: new FoundryAnthropicTransport({ apiKey: FOUNDRY_KEY, resource: FOUNDRY_RESOURCE }),
+    });
+
+  // Same rule as Anthropic proper: Claude 5.x models reject `temperature`.
+  const { temperature: _temperature, ...PROMPT_NO_SAMPLING } = PROMPT;
+
+  it(
+    'accepts our request and returns a decodable response',
+    async () => {
+      const res = await foundry().responses.create({
+        ...PROMPT_NO_SAMPLING,
+        model: FOUNDRY_DEPLOYMENT,
+      });
+
+      expect(res.status).toBe('completed');
+      expect(res.output_text.length).toBeGreaterThan(0);
+      expect(res.usage.input_tokens).toBeGreaterThan(0);
+      expect(res.usage.output_tokens).toBeGreaterThan(0);
+      expect(res.id).toMatch(/^msg_/);
+      expect(res.finish_reason).toBe('end_turn');
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'streams to a completed response',
+    async () => {
+      let done = false;
+      for await (const event of foundry().responses.stream({
+        ...PROMPT_NO_SAMPLING,
+        model: FOUNDRY_DEPLOYMENT,
+      })) {
+        if (event.type === 'response.done') {
+          done = true;
+          expect(event.response.status).toBe('completed');
+          expect(event.response.output_text.length).toBeGreaterThan(0);
+        }
+      }
+      expect(done).toBe(true);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'has no Models API, as documented — so connectivity reads false',
+    async () => {
+      // Microsoft lists the Models API among the features Foundry does not
+      // support. If this ever passes, `capabilities.models` can be revisited.
+      const helix = foundry();
+      expect(helix.capabilities.models).toBe(false);
+      await expect(helix.test.connection()).resolves.toBe(false);
+    },
+    TIMEOUT_MS,
+  );
 });

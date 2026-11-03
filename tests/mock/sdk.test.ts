@@ -4,6 +4,7 @@ import {
   OpenAICompatibleTransport,
   GeminiTransport,
   AnthropicTransport,
+  FoundryAnthropicTransport,
 } from '../../src/transports/index.js';
 import { isHelixError } from '../../src/core/index.js';
 import type { HelixRequest } from '../../src/core/index.js';
@@ -385,6 +386,74 @@ describe.skipIf(SKIP_MOCK)('models against llm-mock', () => {
         expect(isHelixError(err)).toBe(true);
         if (isHelixError(err)) expect(err.httpStatus).toBeGreaterThanOrEqual(400);
       }
+    },
+    NETWORK_TIMEOUT_MS,
+  );
+});
+
+/**
+ * Claude in Microsoft Foundry, against llm-mock's `/anthropic/v1`.
+ *
+ * The transport adds the `/anthropic` prefix itself, so pointing it at the mock's
+ * root lands on exactly the prefix the mock serves — the URL under test is the
+ * one a real resource would receive, with `x-api-key` as the credential.
+ */
+describe.skipIf(SKIP_MOCK)('Foundry Anthropic against llm-mock', () => {
+  const PROMPT: HelixRequest = {
+    model: 'claude-haiku-5-5',
+    instructions: 'Be concise.',
+    input: [
+      { role: 'user', content: [{ type: 'input_text', text: 'Say hello.' }] },
+    ],
+    max_output_tokens: 64,
+  };
+
+  const foundryHelix = (apiKey = MOCK.apiKey) =>
+    new Helix({
+      transport: new FoundryAnthropicTransport({ apiKey, baseUrl: MOCK.root }),
+    });
+
+  it(
+    'completes a generation end to end through the /anthropic prefix',
+    async () => {
+      const res = await foundryHelix().responses.create(PROMPT);
+
+      expect(res.object).toBe('response');
+      expect(res.status).toBe('completed');
+      expect(res.finish_reason).toBe('end_turn');
+      expect(res.output_text).toContain('Say hello.');
+      expect(res.metadata.provider).toBe('anthropic');
+      expect(res.id).toMatch(/^msg_/);
+    },
+    NETWORK_TIMEOUT_MS,
+  );
+
+  it(
+    'is accepted with x-api-key, and rejected with the canonical bad key',
+    async () => {
+      try {
+        await foundryHelix(MOCK.invalidApiKey).responses.create(PROMPT);
+        expect.unreachable('should have thrown');
+      } catch (err) {
+        expect(isHelixError(err)).toBe(true);
+        if (isHelixError(err)) {
+          expect(err.category).toBe('auth_error');
+          expect(err.httpStatus).toBe(401);
+          expect(err.provider).toBe('anthropic');
+        }
+      }
+    },
+    NETWORK_TIMEOUT_MS,
+  );
+
+  it(
+    'refuses a file upload on the default hosting without touching the network',
+    async () => {
+      const helix = foundryHelix();
+      expect(helix.capabilities.files).toBe(false);
+      await expect(
+        helix.files.create({ file: new Uint8Array([1]), filename: 'a.txt' }),
+      ).rejects.toSatisfy((err: unknown) => isHelixError(err) && err.provider === 'foundry');
     },
     NETWORK_TIMEOUT_MS,
   );

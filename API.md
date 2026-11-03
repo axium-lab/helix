@@ -124,6 +124,8 @@ new GeminiEnterpriseTransport({ projectId, location, baseUrl?, publisher?,
                                 apiVersion?, bucketUri?,
                                 credentials? | accessToken? | getAccessToken? })
 new AnthropicTransport({ apiKey, baseUrl?, apiVersion?, betas?, workspaceId? })
+new FoundryAnthropicTransport({ apiKey, resource? | baseUrl?, hosting?,
+                                apiVersion?, betas? })
 ```
 
 All accept `timeoutMs` and `fetchImpl`. Equivalent factories exist as
@@ -134,6 +136,16 @@ All accept `timeoutMs` and `fetchImpl`. Equivalent factories exist as
 `capabilities.responseState: false`. `apiVersion` overrides the
 `anthropic-version` header the dialect writes (`2023-06-01`); `betas` becomes
 `anthropic-beta`; `workspaceId` becomes `anthropic-workspace-id`.
+
+`FoundryAnthropicTransport` is the same dialect behind a Microsoft Foundry
+resource: `https://{resource}.services.ai.azure.com/anthropic/v1/*`. It takes
+`resource` or `baseUrl` (not both), sends the key as `x-api-key`, strips any
+`authorization`, `x-api-key` or `api-key` on the envelope, and reports
+`models: false` (Foundry has no Models API) and `responseState: false`. `hosting`
+is `'azure'` (default) or `'anthropic'`; only the latter has a Files API, so
+`capabilities.files` follows it and a file operation on an Azure-hosted deployment
+is refused with `invalid_request` before any request is made. `body.model` is the
+deployment name.
 
 ### `GeminiEnterpriseTransport` in detail
 
@@ -522,6 +534,7 @@ may already have rendered half an answer, and throwing would discard that contex
 Helix, Responses, Files, Models, Test
 HttpTransport, OpenAITransport, OpenAICompatibleTransport
 GeminiTransport, GeminiEnterpriseTransport, AzureTransport, AnthropicTransport
+FoundryAnthropicTransport
 transports, GoogleAuth
 dialects, openaiDialect, geminiDialect, anthropicDialect
 decodeGenerateUsage, decodeInteractionUsage, decodeChatUsage, decodeResponsesUsage

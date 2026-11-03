@@ -70,7 +70,7 @@ directly onto `thinking_level`. Two things to know before switching:
 
 The `anthropic` dialect speaks the Messages API — the one wire format that
 reaches four endpoints (Anthropic itself, Claude in Microsoft Foundry, Claude on
-Vertex AI, Claude on Bedrock). Only the first has a transport today; see
+Vertex AI, Claude on Bedrock). The first two have a transport today; see
 [Anthropic](#anthropic) for what the dialect does and does not carry.
 
 ### Endpoints
@@ -86,6 +86,7 @@ point of separating the two.
 | `GeminiTransport` | `gemini` | ✅ | ✅ | ✅ | ✅ | llm-mock, and live (`responses.create`, translated request) |
 | `GeminiEnterpriseTransport` | `gemini` | ✅ | ✅ | ✅ | ⚠️ via Cloud Storage | llm-mock, and live (token, models URL, streaming, files) |
 | `AnthropicTransport` | `anthropic` | ✅ | ✅ | ✅ | ✅ | llm-mock, and live (`responses.create`, streaming, translated request, models) |
+| `FoundryAnthropicTransport` — **Claude in Microsoft Foundry**, key only | `anthropic` | ✅ | ✅ | ❌ no Models API there | ⚠️ per `hosting` | **llm-mock only** — never a live resource |
 | **Bedrock** | `anthropic` | ❌ not planned | | | | |
 
 Authentication is a key on every transport except Gemini Enterprise, which does
@@ -103,7 +104,7 @@ doors, **three wire formats**. Everything is 3 dialects × N transports.
 | OpenAI-compatible (DeepSeek, Perplexity, Groq, Ollama, OpenRouter, vLLM…) | `openai`, partially | bearer key, or none | `OpenAICompatibleTransport` | ✅ generation; models and files vendor-dependent |
 | Azure OpenAI, deployments API | `openai` | `api-key` | `AzureTransport` | ✅ unit-tested only, never live |
 | Azure OpenAI / Foundry, v1 route | `openai` | key as bearer, or Entra ID | `OpenAICompatibleTransport` pointed at it | ⚠️ unverified; Entra ❌ |
-| Claude in Microsoft Foundry | `anthropic` | `x-api-key`, or Entra ID | — | ❌ transport missing (phase 2) |
+| Claude in Microsoft Foundry | `anthropic` | `x-api-key`, or Entra ID | `FoundryAnthropicTransport` | ✅ llm-mock only, never live; Entra ❌ |
 | Gemini, AI Studio | `gemini` | `x-goog-api-key` | `GeminiTransport` | ✅ live-tested |
 | Gemini Enterprise (Vertex AI) | `gemini` | Google OAuth | `GeminiEnterpriseTransport` | ✅ live-tested |
 | Claude on Vertex AI | `anthropic`, Vertex URL layout | Google OAuth | — | ❌ transport missing (phase 3) |
@@ -113,9 +114,9 @@ doors, **three wire formats**. Everything is 3 dialects × N transports.
 Two things this table says that the one above does not:
 
 - **The `anthropic` dialect opens four doors at once** — Anthropic itself, Claude
-  in Foundry, Claude on Vertex and Bedrock. One is open; the next two are a
-  transport each. For Vertex, half of it already exists: `GoogleAuth` is the same
-  OAuth Gemini Enterprise uses.
+  in Foundry, Claude on Vertex and Bedrock. Two are open; Vertex is a transport
+  away, and half of it already exists: `GoogleAuth` is the same OAuth Gemini
+  Enterprise uses.
 - **Vertex and Bedrock would be the third body-reading exception.** On both, the
   model goes in the URL rather than the body, and the body carries an
   `anthropic_version` field instead of the header. A transport would have to
@@ -142,14 +143,14 @@ on Helix's two axes:
 |---|---|---|---|
 | Azure OpenAI, deployments API | `/openai/deployments/{d}/…?api-version=` | `openai` | ✅ `AzureTransport` |
 | Azure OpenAI **v1** — the one Microsoft recommends; no `api-version`, model in the body; also serves DeepSeek, Grok, Llama, MAI | `/openai/v1/…` | `openai` | ⚠️ `OpenAICompatibleTransport` pointed at it, unverified (below) |
-| Claude in Microsoft Foundry | `/anthropic/v1/messages` | `anthropic` | ❌ dialect ready, transport not written (phase 2) |
+| Claude in Microsoft Foundry | `/anthropic/v1/messages` | `anthropic` | ✅ `FoundryAnthropicTransport`, llm-mock only |
 | Foundry Models inference | `/models/…?api-version=` | its own | ❌ not planned — Microsoft itself redirects to `/openai/v1` |
 | Foundry Agent Service | `{project}/openai/v1/responses`, agents, threads | — | ❌ a different plane, not generation |
 
 There is no `FoundryTransport` because Foundry is not one wire format: a transport
 answers `dialect` with a single value, and these doors need two. The honest shape
-is one transport per door — `/openai/v1` with Entra ID is the one actually
-missing; `/anthropic` waits on a transport, now that the dialect exists.
+is one transport per door — `AzureTransport` and `FoundryAnthropicTransport` are
+two of them; `/openai/v1` with Entra ID is the one actually missing.
 
 **What you can do with a Foundry resource right now**
 
@@ -167,13 +168,27 @@ missing; `/anthropic` waits on a transport, now that the dialect exists.
   });
   ```
 
+- `FoundryAnthropicTransport` with an API key against the `/anthropic` door:
+  generation and streaming for **Claude deployments**, through the unmodified
+  `anthropic` dialect. Verified against llm-mock's `/anthropic/v1` — the same
+  prefix a real resource serves — **but never against a real resource.**
+
+  ```ts
+  new FoundryAnthropicTransport({
+    resource: '<resource>', // → https://<resource>.services.ai.azure.com
+    apiKey,                 // sent as `x-api-key`
+    hosting: 'azure',       // the default; 'anthropic' turns `capabilities.files` on
+  });
+  ```
+
 **What you cannot do**
 
-- **Authenticate with Microsoft Entra ID.** Key only. That rules out resources
-  with keys disabled and the Claude Mythos models, which accept Entra only.
-- **Call Claude.** The `/anthropic` door speaks the `anthropic` dialect, which
-  exists — but no transport points at a Foundry resource yet, and Claude there
-  may need Entra ID.
+- **Authenticate with Microsoft Entra ID.** Key only, on both doors. That rules
+  out resources with keys disabled and the Claude Mythos models, which accept
+  Entra only.
+- **List models on the Claude door.** Microsoft documents no Models API there, so
+  `capabilities.models` is `false` and `test.connection()` — which lists models —
+  answers `false` even with a working key.
 - **Use Agent Service**, agents or threads.
 
 **Specifics of `AzureTransport`**
@@ -190,6 +205,26 @@ missing; `/anthropic` waits on a transport, now that the dialect exists.
 - `responses.get` / `.cancel` / `.delete` would 404 even once the `openai` dialect
   implements them: `/v1/responses/{id}` is not among the rewritten paths.
 - No live test exists. Everything above is "the URL we build looks right".
+
+**Specifics of `FoundryAnthropicTransport`**
+
+- Takes `resource` (the bare name) **or** `baseUrl`, never both — the same rule as
+  Anthropic's Foundry SDK. A `baseUrl` ending in `/anthropic` or `/anthropic/v1`,
+  the forms the SDK and the portal show, is accepted and trimmed, because the
+  transport prefixes `/anthropic` to every path itself.
+- `body.model` is the **deployment name**, which the portal defaults to the model
+  id. The transport never reads it: Foundry takes it from the body, so this one
+  needs no exception to "a transport never reads a payload".
+- `hosting` is where Microsoft runs the deployment, chosen in the portal:
+  `'azure'` (the default, and theirs) has no Files API, so `capabilities.files`
+  is `false` and a file operation is refused with `invalid_request` before any
+  bytes leave; `'anthropic'` reports `true`. Nothing is verified either way.
+- `apiVersion` and `betas` work as on `AnthropicTransport`. There is no
+  `workspaceId`, which is a concept of Anthropic's own API.
+- Any `authorization`, `x-api-key` or `api-key` that arrived on the envelope is
+  stripped before ours is added.
+- Foundry sends none of Anthropic's `anthropic-ratelimit-*` headers; its request
+  ids are `request-id` and `apim-request-id`.
 
 #### Anthropic
 
