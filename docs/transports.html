@@ -51,6 +51,7 @@
       <li><a href="#gemini-enterprise">Gemini Enterprise</a></li>
       <li><a href="#anthropic">Anthropic</a></li>
       <li><a href="#foundry-anthropic">Claude in Foundry</a></li>
+      <li><a href="#vertex-anthropic">Claude on Vertex AI</a></li>
       <li><a href="#compatible">OpenAI-compatible</a></li>
     </ul>
     <p class="toc-group">Behaviour</p>
@@ -68,7 +69,7 @@
   <main>
     <section id="available">
       <h2>What ships</h2>
-      <p class="section-sub">Seven today. Each states which dialect it speaks — the single field that pairs a courier with a translator.</p>
+      <p class="section-sub">Eight today. Each states which dialect it speaks — the single field that pairs a courier with a translator.</p>
       <div class="table-scroll">
       <table>
         <thead><tr><th>Class</th><th>Dialect</th><th>Default base URL</th></tr></thead>
@@ -80,6 +81,7 @@
           <tr><td><code>GeminiEnterpriseTransport</code></td><td><code>gemini</code></td><td><span class="dash">— regional, built from the project</span></td></tr>
           <tr><td><code>AnthropicTransport</code></td><td><code>anthropic</code></td><td><code>https://api.anthropic.com</code></td></tr>
           <tr><td><code>FoundryAnthropicTransport</code></td><td><code>anthropic</code></td><td><span class="dash">— built from <code>resource</code></span></td></tr>
+          <tr><td><code>VertexAnthropicTransport</code></td><td><code>anthropic</code></td><td><span class="dash">— regional, built from the location</span></td></tr>
         </tbody>
       </table>
       </div>
@@ -92,7 +94,8 @@ transports.<span class="tok-fn">gemini</span>({ apiKey });
 transports.<span class="tok-fn">azure</span>({ apiKey, baseUrl, apiVersion });
 transports.<span class="tok-fn">geminiEnterprise</span>({ projectId, location, credentials });
 transports.<span class="tok-fn">anthropic</span>({ apiKey });
-transports.<span class="tok-fn">foundryAnthropic</span>({ apiKey, resource });</code></pre>
+transports.<span class="tok-fn">foundryAnthropic</span>({ apiKey, resource });
+transports.<span class="tok-fn">vertexAnthropic</span>({ projectId, location, credentials });</code></pre>
     </section>
 
     <section id="shared">
@@ -235,8 +238,8 @@ transports.<span class="tok-fn">foundryAnthropic</span>({ apiKey, resource });</
         three yourself. Current models reject sampling parameters regardless of version — measured 2026-11-02 against
         <code>claude-haiku-5-5</code> — and the dialect sends what it was given; that rule belongs to the model.
       </div>
-      <h3>Four endpoints, two transports so far</h3>
-      <p>The same wire format reaches Anthropic itself, Claude in Microsoft Foundry, Claude on Vertex AI and Claude on Bedrock. The first two have a transport — <a href="#foundry-anthropic">Foundry below</a>. Vertex (phase 3) is a transport away, with no translation code to write; Bedrock is not planned. The <a href="dialects.html#asymmetries">dialect page</a> lists what the Messages wire does and does not carry.</p>
+      <h3>Four endpoints, three transports</h3>
+      <p>The same wire format reaches Anthropic itself, Claude in Microsoft Foundry, Claude on Vertex AI and Claude on Bedrock. The first three have a transport — <a href="#foundry-anthropic">Foundry</a> and <a href="#vertex-anthropic">Vertex</a> below. Bedrock is not planned. The <a href="dialects.html#asymmetries">dialect page</a> lists what the Messages wire does and does not carry.</p>
     </section>
 
     <section id="foundry-anthropic">
@@ -260,6 +263,33 @@ transports.<span class="tok-fn">foundryAnthropic</span>({ apiKey, resource });</
       <p>Two things Microsoft documents the door does not serve, both on <code>capabilities</code>: <strong>no Models API</strong> on any deployment, so <code>models: false</code> and <code>test.connection()</code> reads <code>false</code> even with a working key; and <strong>no Files API on deployments hosted on Azure</strong>, so with the default <code>hosting</code> a file operation is refused with <code>invalid_request</code> before any bytes leave. <code>body.model</code> is the <em>deployment name</em>, which the portal defaults to the model id — and unlike Azure OpenAI, the transport never reads it.</p>
       <div class="note">
         <strong>Verified against llm-mock only.</strong> The mock serves <code>/anthropic/v1</code> at its root and accepts <code>x-api-key</code>, so the URL and credential under test are the ones a real resource would receive — but no real resource has answered yet. Microsoft Entra ID is not supported.
+      </div>
+    </section>
+
+    <section id="vertex-anthropic">
+      <h2>Claude on Vertex AI</h2>
+      <p class="section-sub">Google's "Claude Models on Google Cloud (Google managed)": the publisher endpoints Gemini Enterprise uses, with <code>anthropic</code> as the publisher. Two pieces, because Vertex changes the request body and a transport must not.</p>
+<pre><code><span class="tok-key">new</span> <span class="tok-fn">Helix</span>({
+  transport: <span class="tok-key">new</span> <span class="tok-fn">VertexAnthropicTransport</span>({
+    projectId: <span class="tok-str">'my-project'</span>,
+    location: <span class="tok-str">'global'</span>,                 <span class="tok-com">// or 'us' / 'eu', or a region</span>
+    credentials: serviceAccountJson,    <span class="tok-com">// or accessToken / getAccessToken</span>
+  }),
+  encodeOptions: { surface: <span class="tok-str">'anthropic.vertex'</span> }, <span class="tok-com">// required</span>
+});</code></pre>
+      <table>
+        <thead><tr><th>Option</th><th>Required</th><th>Notes</th></tr></thead>
+        <tbody>
+          <tr><td><code>projectId</code></td><td><span class="badge ok">yes</span></td><td>The Google Cloud project that is billed.</td></tr>
+          <tr><td><code>location</code></td><td><span class="badge ok">yes</span></td><td><code>global</code> (recommended), <code>us</code> / <code>eu</code>, or a region. Regional endpoints serve Claude Sonnet 4.6 and earlier only.</td></tr>
+          <tr><td><code>credentials</code> / <code>accessToken</code> / <code>getAccessToken</code></td><td><span class="badge warn">one of</span></td><td>The same <code>GoogleAuth</code> Gemini Enterprise uses, scope <code>cloud-platform</code>.</td></tr>
+          <tr><td><code>baseUrl</code>, <code>apiVersion</code></td><td><span class="badge soon">no</span></td><td>Override the host (for a mock) and Vertex's own path version (<code>v1</code>).</td></tr>
+        </tbody>
+      </table>
+      <p><strong>The surface is required.</strong> <code>anthropic.vertex</code> is a surface of the <code>anthropic</code> dialect, opt-in like <code>gemini.interactions</code>: it emits <code>POST /v1/models/{model}:rawPredict</code> (<code>:streamRawPredict</code> when streaming), drops <code>model</code> from the body and writes <code>anthropic_version</code> as a field instead of the header. The transport then carries <code>/models/{m}:verb</code> over to <code>/v1/projects/{p}/locations/{l}/publishers/anthropic/…</code> — the same move Gemini Enterprise makes — and reads no byte. Without the surface the dialect emits <code>/v1/messages</code>, which Vertex does not serve; the transport refuses it before the network, naming the option.</p>
+      <p>Reports <code>models: false</code>, <code>files: false</code> and <code>responseState: false</code>: Google documents no Models API, no Files API and no Batches for Claude on Vertex, and those routes are refused before any bytes leave.</p>
+      <div class="note">
+        <strong>Unit-tested with mocked <code>fetch</code> only.</strong> No real project has answered yet. The live suite reuses the Gemini Enterprise service account and runs when <code>HELIX_VERTEX_ANTHROPIC_MODEL</code> is set, which needs Claude enabled in that project's Model Garden. Not this transport: <em>Claude Models on Google Cloud (Anthropic managed)</em>, the Messages API verbatim behind <code>claude.googleapis.com</code>, which is a Foundry-shaped transport still to be written.
       </div>
     </section>
 
@@ -347,6 +377,7 @@ res.status   <span class="tok-com">// 429 — a WireResponse, not a thrown error
         <strong>A third would mean the contract should grow multi-step operations</strong> rather than keep
         collecting exceptions.
       </div>
+      <p><strong>The corollary, written down when Claude on Vertex AI arrived: if the JSON body changes, it is a surface of the dialect, not a transport.</strong> Vertex moves the model into the URL and the version into the body, so it became <code>anthropic.vertex</code> on the dialect, and <a href="#vertex-anthropic">its transport</a> reads nothing. Azure was a transport because its body was byte-identical.</p>
       <p><strong>Gemini Enterprise was the first real test of that warning, and it passed.</strong> It needed no body read for
       generation or models, because the <code>gemini</code> dialect already puts the model in the path — where Azure has to
       reach into <code>body.model</code>, Gemini Enterprise reads nothing. The one place it does open a body is <code>files.*</code>,

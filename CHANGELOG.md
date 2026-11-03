@@ -29,6 +29,31 @@ with pre-1.0 conventions: minor bumps signal BREAKING changes; patch bumps are s
   integration suite exists and self-skips without `HELIX_FOUNDRY_API_KEY` and
   `HELIX_FOUNDRY_RESOURCE`.
 
+- **The `anthropic.vertex` surface and `VertexAnthropicTransport`** — Claude on
+  Vertex AI (Google's "Claude Models on Google Cloud, Google managed"), phase 3 of
+  three. Vertex changes the request body — `model` moves to the URL,
+  `anthropic_version` replaces the header as a field, streaming is the
+  `:streamRawPredict` verb — so it is a **surface of the `anthropic` dialect**,
+  opt-in through `encodeOptions.surface` like `gemini.interactions`, and not a
+  body-reading transport. The rule is now written in `CONCEPTS.md`: if the JSON
+  changes, it is the dialect's job. The default surface is unchanged; nothing
+  moves for existing callers.
+
+  The transport is the `anthropic` sibling of `GeminiEnterpriseTransport`: same
+  hosts (`global`, `us`/`eu`, regional), same `GoogleAuth`, and the publisher
+  prefix carried over without reading a byte — the host table and the prefix now
+  live in a shared, unexported `google/endpoint.ts`. It **requires** the surface:
+  a `/v1/messages` request is refused before the network with the option named.
+  `models`, `files` and `responseState` are `false`, as Google documents.
+
+  The dialect also recognises the surface inbound (`POST /v1/models/{m}:rawPredict`),
+  so a proxy can translate from a Vertex-shaped client. `WireSurface` gains the
+  value; the union was already open, so no exhaustive `switch` breaks.
+
+  **Unit-tested with mocked `fetch` only; never run against a real project.** The
+  live suite reuses the Gemini Enterprise service account and runs when
+  `HELIX_VERTEX_ANTHROPIC_MODEL` is set.
+
 ## [0.4.0] — 2026-11-03
 
 ### Added

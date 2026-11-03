@@ -1,15 +1,21 @@
 /**
  * The Anthropic dialect.
  *
- * One generation surface, `POST /v1/messages`, so there is no dispatch here —
- * this file is the assembly of the codecs into the `Dialect` contract, plus the
- * one header the wire format mandates: `anthropic-version`. The version is
- * written by the dialect because it changes what the request *means* (which
- * parameters exist), and a transport may override it per endpoint.
+ * One wire format with two surfaces for generation. `POST /v1/messages` is the
+ * default and what every existing caller gets; `anthropic.vertex` is the same
+ * request as Claude on Vertex AI addresses it — model in the URL, version in the
+ * body, streaming by verb — and is opt-in through `EncodeOptions.surface`, so
+ * nothing moves for anyone who does not ask. The delta lives in `vertex.ts`;
+ * this file only dispatches on it, the way the Gemini dialect does for
+ * Interactions.
+ *
+ * The `anthropic-version` header is written by the dialect because it changes
+ * what the request *means* (which parameters exist), and a transport may
+ * override it per endpoint. On the Vertex surface it is a body field instead.
  *
  * The same translator reaches four endpoints: Anthropic's own API, Claude in
- * Microsoft Foundry, Claude on Vertex AI and Claude on Bedrock. Only the first
- * has a transport today.
+ * Microsoft Foundry, Claude on Vertex AI and Claude on Bedrock. The first three
+ * have a transport.
  */
 
 import { HelixError, expectOperation } from '../../core/index.js';
@@ -21,6 +27,7 @@ import type {
   HelixEvent,
   WireRequest,
   WireResponse,
+  WireSurface,
 } from '../../core/index.js';
 import type { Dialect } from '../dialect.js';
 
@@ -47,10 +54,32 @@ import {
 import { decodeMessagesStream } from './stream.js';
 import { encodeMessagesStream } from './stream.encode.js';
 import { DEFAULT_API_VERSION, PROVIDER, VERSION_HEADER } from './shared.js';
+import { VERTEX_SURFACE, fromVertexBody, toVertexBody } from './vertex.js';
 
 /** Every outbound request carries the version; JSON ones add the content type. */
 const VERSION_HEADERS = { [VERSION_HEADER]: DEFAULT_API_VERSION };
 const JSON_HEADERS = { ...VERSION_HEADERS, 'content-type': 'application/json' };
+/** The Vertex surface carries its version in the body, so no header. */
+const VERTEX_HEADERS = { 'content-type': 'application/json' };
+
+type GenerationSurface = 'anthropic.messages' | 'anthropic.vertex';
+
+/**
+ * Which generation surface to emit on.
+ *
+ * `anthropic.messages` stays the default: it is what every existing caller gets,
+ * and changing that would silently move traffic to a URL layout only one
+ * endpoint serves. Vertex is reached either by asking for it (`opts.surface`) or
+ * by having arrived on it, which keeps a same-surface round trip exact.
+ *
+ * A surface belonging to another dialect falls through to the default rather
+ * than erroring, so one `EncodeOptions` can be shared across a fan-out.
+ */
+function targetSurface(source: WireSurface, opts?: EncodeOptions): GenerationSurface {
+  if (opts?.surface === VERTEX_SURFACE) return 'anthropic.vertex';
+  if (opts?.surface === 'anthropic.messages') return 'anthropic.messages';
+  return source === VERTEX_SURFACE ? 'anthropic.vertex' : 'anthropic.messages';
+}
 
 function requireGeneration(
   op: DecodedRequest,
@@ -110,6 +139,17 @@ export const anthropicDialect: Dialect = {
         return { operation: 'files.create', file: decodeUploadBody(req.body), source };
       default:
         break;
+    }
+
+    if (match.surface === VERTEX_SURFACE) {
+      // The model and the streaming flag came from the path, not the body.
+      const decoded = decodeMessagesBody(fromVertexBody(req.body, match.model));
+      return {
+        operation: 'responses.create',
+        stream: match.stream,
+        request: decoded.request,
+        source,
+      };
     }
 
     const decoded = decodeMessagesBody(req.body);
@@ -189,6 +229,22 @@ export const anthropicDialect: Dialect = {
       op.source.dialect === 'anthropic',
       opts,
     );
+
+    if (targetSurface(op.source.surface, opts) === 'anthropic.vertex') {
+      return {
+        wire: {
+          ...routeFor({
+            operation: 'responses.create',
+            surface: 'anthropic.vertex',
+            model: op.request.model,
+            stream: op.stream,
+          }),
+          headers: VERTEX_HEADERS,
+          body: toVertexBody(body),
+        },
+        warnings,
+      };
+    }
 
     return {
       wire: {

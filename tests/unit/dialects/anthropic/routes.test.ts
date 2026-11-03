@@ -24,6 +24,35 @@ describe('anthropic routes — inbound', () => {
     });
   });
 
+  it('recognises the Vertex surface: model and verb in the path', () => {
+    expect(matchRoute('POST', '/v1/models/claude-haiku-5-5:rawPredict')).toEqual({
+      operation: 'responses.create',
+      surface: 'anthropic.vertex',
+      model: 'claude-haiku-5-5',
+      stream: false,
+    });
+    expect(matchRoute('POST', '/v1/models/claude-haiku-5-5:streamRawPredict')).toEqual({
+      operation: 'responses.create',
+      surface: 'anthropic.vertex',
+      model: 'claude-haiku-5-5',
+      stream: true,
+    });
+    // A snapshot id, URL-encoded or not: the colon splits on the last one.
+    expect(matchRoute('POST', '/v1/models/claude-haiku-4-5%4020251001:rawPredict')).toMatchObject({
+      model: 'claude-haiku-4-5@20251001',
+    });
+    expect(matchRoute('POST', '/v1/models/claude-haiku-4-5@20251001:rawPredict')).toMatchObject({
+      model: 'claude-haiku-4-5@20251001',
+    });
+    // Other Google verbs are not this surface.
+    expect(matchRoute('POST', '/v1/models/claude-haiku-5-5:generateContent')).toBeNull();
+    expect(matchRoute('POST', '/v1/models/claude-haiku-5-5')).toBeNull();
+    expect(matchRoute('POST', '/v1/models/:rawPredict')).toBeNull();
+    expect(matchRoute('GET', '/v1/models/claude-haiku-5-5:rawPredict')).toMatchObject({
+      operation: 'models.get',
+    });
+  });
+
   it('recognises models and files', () => {
     expect(matchRoute('GET', '/v1/models')).toMatchObject({ operation: 'models.list' });
     expect(matchRoute('GET', '/v1/models/claude-opus-5-5')).toEqual({
@@ -63,6 +92,8 @@ describe('anthropic routes — outbound', () => {
   it('is the inverse of matchRoute', () => {
     const specs = [
       { operation: 'responses.create', surface: 'anthropic.messages' },
+      { operation: 'responses.create', surface: 'anthropic.vertex', model: 'claude-haiku-5-5', stream: false },
+      { operation: 'responses.create', surface: 'anthropic.vertex', model: 'claude-haiku-4-5@20251001', stream: true },
       { operation: 'models.list', surface: 'anthropic.models' },
       { operation: 'models.get', surface: 'anthropic.models', model: 'claude-opus-5-5' },
       { operation: 'files.create', surface: 'anthropic.files' },

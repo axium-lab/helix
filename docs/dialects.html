@@ -69,7 +69,7 @@
 
 dialects.openai   <span class="tok-com">// ✅ /v1/chat/completions and /v1/responses</span>
 dialects.gemini   <span class="tok-com">// ✅ generateContent and the Interactions API</span>
-dialects.anthropic <span class="tok-com">// ✅ /v1/messages</span></code></pre>
+dialects.anthropic <span class="tok-com">// ✅ /v1/messages, and the Vertex surface</span></code></pre>
       <div class="callout">
         The registry is a complete <code>Record&lt;DialectName, Dialect&gt;</code>: a dialect that is declared in the
         type but missing from the object is a <strong>compile error</strong> rather than an <code>undefined</code> at runtime.
@@ -126,7 +126,8 @@ dialects.anthropic <span class="tok-com">// ✅ /v1/messages</span></code></pre>
           <tr><td><code>openai.responses</code></td><td><code>POST /v1/responses</code> — OpenAI's newer surface</td></tr>
           <tr><td><code>gemini.generate</code></td><td><code>POST /v1beta/models/{model}:generateContent</code></td></tr>
           <tr><td><code>gemini.interactions</code></td><td><code>POST /v1beta/interactions</code> — Google's recommended surface, opt-in</td></tr>
-          <tr><td><code>anthropic.messages</code></td><td><code>POST /v1/messages</code> — the one surface, reached by four endpoints</td></tr>
+          <tr><td><code>anthropic.messages</code></td><td><code>POST /v1/messages</code> — the default, reached by Anthropic itself and Claude in Foundry</td></tr>
+          <tr><td><code>anthropic.vertex</code></td><td><code>POST /v1/models/{model}:rawPredict</code> (<code>:streamRawPredict</code> when streaming) — the same request as Claude on Vertex AI takes it: model in the URL, <code>anthropic_version</code> in the body. Opt-in; the reply is the Messages reply</td></tr>
         </tbody>
       </table>
       <div class="callout">

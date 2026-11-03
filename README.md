@@ -29,7 +29,7 @@ A dialect is a wire format Helix can both read and write.
 |---|---|---|
 | **`openai`** | ✅ generation, streaming, models, files · ❌ **stored responses** | `/v1/chat/completions` and `/v1/responses` |
 | **`gemini`** | ✅ `generateContent` complete · ⚠️ Interactions with gaps | `generateContent` / `streamGenerateContent`, and the **Interactions API** |
-| **`anthropic`** | ✅ generation, streaming, models, files · ❌ stored responses (the API has none) | `/v1/messages` |
+| **`anthropic`** | ✅ generation, streaming, models, files · ❌ stored responses (the API has none) | `/v1/messages`, and `/v1/models/{m}:rawPredict` as the opt-in **Vertex surface** |
 
 Two things the `openai` dialect does **not** do yet, both loud rather than silent:
 
@@ -70,7 +70,7 @@ directly onto `thinking_level`. Two things to know before switching:
 
 The `anthropic` dialect speaks the Messages API — the one wire format that
 reaches four endpoints (Anthropic itself, Claude in Microsoft Foundry, Claude on
-Vertex AI, Claude on Bedrock). The first two have a transport today; see
+Vertex AI, Claude on Bedrock). The first three have a transport today; see
 [Anthropic](#anthropic) for what the dialect does and does not carry.
 
 ### Endpoints
@@ -87,6 +87,7 @@ point of separating the two.
 | `GeminiEnterpriseTransport` | `gemini` | ✅ | ✅ | ✅ | ⚠️ via Cloud Storage | llm-mock, and live (token, models URL, streaming, files) |
 | `AnthropicTransport` | `anthropic` | ✅ | ✅ | ✅ | ✅ | llm-mock, and live (`responses.create`, streaming, translated request, models) |
 | `FoundryAnthropicTransport` — **Claude in Microsoft Foundry**, key only | `anthropic` | ✅ | ✅ | ❌ no Models API there | ⚠️ per `hosting` | **llm-mock only** — never a live resource |
+| `VertexAnthropicTransport` — **Claude on Vertex AI**, needs `encodeOptions.surface: 'anthropic.vertex'` | `anthropic` | ✅ | ✅ | ❌ no Models API there | ❌ no Files API there | **mocked `fetch` only** — never a live project |
 | **Bedrock** | `anthropic` | ❌ not planned | | | | |
 
 Authentication is a key on every transport except Gemini Enterprise, which does
@@ -107,22 +108,24 @@ doors, **three wire formats**. Everything is 3 dialects × N transports.
 | Claude in Microsoft Foundry | `anthropic` | `x-api-key`, or Entra ID | `FoundryAnthropicTransport` | ✅ llm-mock only, never live; Entra ❌ |
 | Gemini, AI Studio | `gemini` | `x-goog-api-key` | `GeminiTransport` | ✅ live-tested |
 | Gemini Enterprise (Vertex AI) | `gemini` | Google OAuth | `GeminiEnterpriseTransport` | ✅ live-tested |
-| Claude on Vertex AI | `anthropic`, Vertex URL layout | Google OAuth | — | ❌ transport missing (phase 3) |
+| Claude on Vertex AI (Google managed) | `anthropic`, on its `anthropic.vertex` surface | Google OAuth | `VertexAnthropicTransport` | ✅ unit-tested only, never live |
+| Claude Models on Google Cloud (Anthropic managed) | `anthropic` | Google OAuth | — | ❌ transport missing: the Messages API behind `claude.googleapis.com/…/workspaces/{ws}/invoke` |
 | Anthropic, official | `anthropic` | bearer key, or `x-api-key` | `AnthropicTransport` | ✅ live-tested |
 | Claude on Bedrock | `anthropic`, Bedrock URL layout | AWS SigV4 | — | ❌ not planned |
 
 Two things this table says that the one above does not:
 
 - **The `anthropic` dialect opens four doors at once** — Anthropic itself, Claude
-  in Foundry, Claude on Vertex and Bedrock. Two are open; Vertex is a transport
-  away, and half of it already exists: `GoogleAuth` is the same OAuth Gemini
-  Enterprise uses.
-- **Vertex and Bedrock would be the third body-reading exception.** On both, the
-  model goes in the URL rather than the body, and the body carries an
-  `anthropic_version` field instead of the header. A transport would have to
-  remove `model` from the payload and add a field — exactly what the
-  [design principle](#the-design-principle) says should grow the contract rather
-  than collect another exception.
+  in Foundry, Claude on Vertex and Bedrock. Three are open; Bedrock is not
+  planned.
+- **Vertex changes the body, so it is a surface, not a transport exception.** On
+  Vertex the model goes in the URL, the body carries `anthropic_version` instead
+  of the header, and streaming is a verb. A transport editing the payload would
+  have been the third body-reading exception the
+  [design principle](#the-design-principle) warns about. Instead the `anthropic`
+  dialect gained an opt-in `anthropic.vertex` surface — the same mechanism as
+  `gemini.interactions` — and `VertexAnthropicTransport` reads nothing. Bedrock
+  would follow the same shape.
 
 "Azure Foundry" is not one door but three: the v1 route above, Claude, and a
 `/models` inference API that Microsoft is retiring. Details follow.
@@ -225,6 +228,55 @@ two of them; `/openai/v1` with Entra ID is the one actually missing.
   stripped before ours is added.
 - Foundry sends none of Anthropic's `anthropic-ratelimit-*` headers; its request
   ids are `request-id` and `apim-request-id`.
+
+#### Claude on Vertex AI
+
+Google's "Claude Models on Google Cloud (Google managed)": the same publisher
+endpoints Gemini Enterprise uses, with `anthropic` as the publisher. Two pieces,
+because Vertex changes the request body and a transport must not:
+
+```ts
+new Helix({
+  transport: new VertexAnthropicTransport({
+    projectId, location: 'global', credentials, // or accessToken / getAccessToken
+  }),
+  encodeOptions: { surface: 'anthropic.vertex' }, // required — see below
+});
+```
+
+- **`anthropic.vertex` is a surface of the `anthropic` dialect**, opt-in like
+  `gemini.interactions`. It emits `POST /v1/models/{model}:rawPredict`
+  (`:streamRawPredict` when streaming), drops `model` from the body, writes
+  `anthropic_version: 'vertex-2023-10-16'` as a field (`passthrough.anthropic_version`
+  overrides it) and no `anthropic-version` header. Responses and SSE events are
+  the Messages ones, decoded by the same code. The dialect also *recognises* the
+  surface on the way in, so a proxy can translate from a Vertex-shaped request.
+- **The surface is required.** Without it the dialect emits `/v1/messages`,
+  which Vertex does not serve; the transport refuses that path before the
+  network with the option named in the message, rather than forwarding it to a
+  404 that would look like a routing bug.
+- **The transport reads nothing.** It carries `/v1/models/{m}:verb` over to
+  `/v1/projects/{p}/locations/{l}/publishers/anthropic/models/{m}:verb` — the
+  same move Gemini Enterprise makes — and mints the OAuth token with the
+  `GoogleAuth` both transports share, along with the host table in
+  `src/transports/google/endpoint.ts`.
+- **`location`** is `global` (what Google and Anthropic recommend), `us`/`eu` or
+  a region; regional endpoints serve Claude Sonnet 4.6 and earlier only. Model
+  ids earlier than Claude 4.6 take `@` before the snapshot date on Vertex
+  (`claude-haiku-4-5@20251001`); the dialect URL-encodes it.
+- **`models: false`, `files: false`, `responseState: false`.** Google documents
+  no Models API, no Files API and no Batches for Claude on Vertex; those routes
+  are refused before any bytes leave. `test.connection()` therefore reads `false`.
+- **Never run against a real project.** Unit-tested with mocked `fetch` only;
+  the live suite reuses the Gemini Enterprise service account and runs when
+  `HELIX_VERTEX_ANTHROPIC_MODEL` is set, which needs Claude enabled in that
+  project's Model Garden.
+
+Not this transport: **Claude Models on Google Cloud (Anthropic managed)**, the
+Messages API verbatim behind `claude.googleapis.com/v1/projects/{p}/locations/global/workspaces/{ws}/invoke`,
+with Google OAuth and the full Claude API (models, files, batches). That is a
+Foundry-shaped transport — prefix and credential, no surface — and is not
+written yet.
 
 #### Anthropic
 
@@ -408,6 +460,11 @@ Two documented exceptions exist, both in transports that must read a body: Azure
 needs the deployment name from `body.model` for its URL, and Gemini's file upload
 is a two-step resumable exchange. **A third would mean the contract should grow
 multi-step operations rather than collect exceptions.**
+
+The corollary, written down when Claude on Vertex AI arrived: **if the JSON body
+changes, it is a surface of the dialect, not a transport.** Vertex moves the
+model into the URL and the version into the body, so it is `anthropic.vertex`,
+opt-in through `encodeOptions.surface`, and its transport reads no byte.
 
 ---
 

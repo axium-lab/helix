@@ -126,6 +126,8 @@ new GeminiEnterpriseTransport({ projectId, location, baseUrl?, publisher?,
 new AnthropicTransport({ apiKey, baseUrl?, apiVersion?, betas?, workspaceId? })
 new FoundryAnthropicTransport({ apiKey, resource? | baseUrl?, hosting?,
                                 apiVersion?, betas? })
+new VertexAnthropicTransport({ projectId, location, baseUrl?, apiVersion?,
+                               credentials? | accessToken? | getAccessToken? })
 ```
 
 All accept `timeoutMs` and `fetchImpl`. Equivalent factories exist as
@@ -146,6 +148,16 @@ is `'azure'` (default) or `'anthropic'`; only the latter has a Files API, so
 `capabilities.files` follows it and a file operation on an Azure-hosted deployment
 is refused with `invalid_request` before any request is made. `body.model` is the
 deployment name.
+
+`VertexAnthropicTransport` reaches Claude on Vertex AI (Google managed) at
+`https://{host}/v1/projects/{p}/locations/{l}/publishers/anthropic/models/{m}:rawPredict`,
+with the same hosts and OAuth as `GeminiEnterpriseTransport`. It **requires**
+`encodeOptions: { surface: 'anthropic.vertex' }` on the `Helix` instance: that
+surface of the `anthropic` dialect puts the model and the verb in the path and
+`anthropic_version` in the body, and the transport only carries the path over —
+it reads no body. A request on the default surface (`/v1/messages`) is refused
+with `invalid_request` naming the option. Reports `models: false`, `files: false`
+and `responseState: false`; those routes are refused before the network.
 
 ### `GeminiEnterpriseTransport` in detail
 
@@ -534,7 +546,7 @@ may already have rendered half an answer, and throwing would discard that contex
 Helix, Responses, Files, Models, Test
 HttpTransport, OpenAITransport, OpenAICompatibleTransport
 GeminiTransport, GeminiEnterpriseTransport, AzureTransport, AnthropicTransport
-FoundryAnthropicTransport
+FoundryAnthropicTransport, VertexAnthropicTransport
 transports, GoogleAuth
 dialects, openaiDialect, geminiDialect, anthropicDialect
 decodeGenerateUsage, decodeInteractionUsage, decodeChatUsage, decodeResponsesUsage

@@ -32,6 +32,16 @@ export type WireSurface =
   | 'openai.responses'
   /** `POST /v1/messages` */
   | 'anthropic.messages'
+  /**
+   * `POST /v1/models/{model}:rawPredict` (`:streamRawPredict` when streaming) —
+   * the Messages API as Claude on Vertex AI serves it.
+   *
+   * A surface rather than a transport, because the **body** differs: `model`
+   * leaves it for the URL, `anthropic_version` enters it in place of the header,
+   * and streaming is a verb rather than a flag. Same response, same events.
+   * Opt-in through `EncodeOptions.surface`; the default stays `anthropic.messages`.
+   */
+  | 'anthropic.vertex'
   /** `POST /v1beta/models/{model}:generateContent` — Gemini's original surface. */
   | 'gemini.generate'
   /**

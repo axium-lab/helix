@@ -6,6 +6,7 @@ import {
   GeminiEnterpriseTransport,
   AnthropicTransport,
   FoundryAnthropicTransport,
+  VertexAnthropicTransport,
 } from '../../src/transports/index.js';
 import type { HelixRequest } from '../../src/core/index.js';
 
@@ -28,6 +29,14 @@ const OPENAI_KEY = process.env.HELIX_OPENAI_API_KEY ?? '';
 const GEMINI_KEY = process.env.HELIX_GEMINI_API_KEY ?? '';
 const ANTHROPIC_KEY = process.env.HELIX_ANTHROPIC_API_KEY ?? '';
 const FOUNDRY_KEY = process.env.HELIX_FOUNDRY_API_KEY ?? '';
+/**
+ * Opt-in: Claude on Vertex reuses the Gemini Enterprise project and service
+ * account, but only runs when a model is named, because Claude has to be
+ * enabled in that project's Model Garden first.
+ */
+const VERTEX_ANTHROPIC_MODEL = process.env.HELIX_VERTEX_ANTHROPIC_MODEL ?? '';
+/** `global` by default: regional endpoints serve Claude Sonnet 4.6 and earlier only. */
+const VERTEX_ANTHROPIC_LOCATION = process.env.HELIX_VERTEX_ANTHROPIC_LOCATION ?? 'global';
 const FOUNDRY_RESOURCE = process.env.HELIX_FOUNDRY_RESOURCE ?? '';
 /** A deployment name, which defaults to the model id in the Foundry portal. */
 const FOUNDRY_DEPLOYMENT = process.env.HELIX_FOUNDRY_DEPLOYMENT ?? 'claude-haiku-5-5';
@@ -487,6 +496,62 @@ describe.skipIf(FOUNDRY_KEY === '' || FOUNDRY_RESOURCE === '')('Claude in Micros
       const helix = foundry();
       expect(helix.capabilities.models).toBe(false);
       await expect(helix.test.connection()).resolves.toBe(false);
+    },
+    TIMEOUT_MS,
+  );
+});
+
+describe.skipIf(
+  VERTEX_ANTHROPIC_MODEL === '' || GEMINI_ENTERPRISE_PROJECT === '' || GEMINI_ENTERPRISE_CREDENTIALS === '',
+)('Claude on Vertex AI, live', () => {
+  const vertex = () =>
+    new Helix({
+      transport: new VertexAnthropicTransport({
+        projectId: GEMINI_ENTERPRISE_PROJECT,
+        location: VERTEX_ANTHROPIC_LOCATION,
+        credentials: JSON.parse(GEMINI_ENTERPRISE_CREDENTIALS),
+      }),
+      encodeOptions: { surface: 'anthropic.vertex' },
+    });
+
+  // Same rule as Anthropic proper: Claude 5.x models reject `temperature`.
+  const { temperature: _temperature, ...PROMPT_NO_SAMPLING } = PROMPT;
+
+  it(
+    'accepts the Vertex-shaped request and returns a decodable response',
+    async () => {
+      // What only Google can confirm: the publisher prefix, the `:rawPredict`
+      // verb, `anthropic_version` in the body and no `model` there.
+      const res = await vertex().responses.create({
+        ...PROMPT_NO_SAMPLING,
+        model: VERTEX_ANTHROPIC_MODEL,
+      });
+
+      expect(res.status).toBe('completed');
+      expect(res.output_text.length).toBeGreaterThan(0);
+      expect(res.usage.input_tokens).toBeGreaterThan(0);
+      expect(res.usage.output_tokens).toBeGreaterThan(0);
+      expect(res.id).toMatch(/^msg_/);
+      expect(res.finish_reason).toBe('end_turn');
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'streams through :streamRawPredict to a completed response',
+    async () => {
+      let done = false;
+      for await (const event of vertex().responses.stream({
+        ...PROMPT_NO_SAMPLING,
+        model: VERTEX_ANTHROPIC_MODEL,
+      })) {
+        if (event.type === 'response.done') {
+          done = true;
+          expect(event.response.status).toBe('completed');
+          expect(event.response.output_text.length).toBeGreaterThan(0);
+        }
+      }
+      expect(done).toBe(true);
     },
     TIMEOUT_MS,
   );

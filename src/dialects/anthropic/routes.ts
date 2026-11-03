@@ -1,10 +1,12 @@
 /**
  * Path ↔ operation, both directions.
  *
- * Anthropic serves one generation surface, `POST /v1/messages`, so unlike the
- * other two dialects there is no surface to disambiguate — the match still
- * reports it, because `RequestSource` needs a value and the union must stay
- * uniform across dialects.
+ * Anthropic serves one generation surface of its own, `POST /v1/messages`. The
+ * second one recognised here is the same operation as Claude on Vertex AI
+ * addresses it — `POST /v1/models/{model}:rawPredict`, or `:streamRawPredict`
+ * when streaming — where the model and the streaming flag live in the path
+ * rather than the body. The match reports both, so a reply can be written in the
+ * shape the caller used.
  */
 
 import type { HttpMethod, WireSurface } from '../../core/index.js';
@@ -14,6 +16,13 @@ export type RouteMatch =
       operation: 'responses.create';
       surface: Extract<WireSurface, 'anthropic.messages'>;
     }
+  | {
+      operation: 'responses.create';
+      surface: Extract<WireSurface, 'anthropic.vertex'>;
+      model: string;
+      /** From the verb: `:streamRawPredict` streams, `:rawPredict` does not. */
+      stream: boolean;
+    }
   | { operation: 'models.list'; surface: 'anthropic.models' }
   | { operation: 'models.get'; surface: 'anthropic.models'; model: string }
   | { operation: 'files.create'; surface: 'anthropic.files' }
@@ -22,6 +31,12 @@ export type RouteMatch =
   | { operation: 'files.delete'; surface: 'anthropic.files'; fileId: string };
 
 const API_VERSION = 'v1';
+
+/** Google's custom-method verbs for the Vertex surface, as in `{model}:verb`. */
+const VERTEX_VERBS: Record<string, boolean> = {
+  rawPredict: false,
+  streamRawPredict: true,
+};
 
 /**
  * Strips the query string, any trailing slash, and an optional leading `/v1` —
@@ -58,6 +73,8 @@ export function matchRoute(method: HttpMethod, path: string): RouteMatch | null 
     if (p === '/files') {
       return { operation: 'files.create', surface: 'anthropic.files' };
     }
+    const vertex = matchVertex(p);
+    if (vertex) return vertex;
     return null;
   }
 
@@ -90,6 +107,27 @@ export function matchRoute(method: HttpMethod, path: string): RouteMatch | null 
   return null;
 }
 
+/**
+ * `/models/{model}:rawPredict` or `/models/{model}:streamRawPredict`.
+ *
+ * The model is split at the **last** colon, because a model id may carry a
+ * snapshot suffix (`claude-haiku-4-5@20251001`) but never a colon of its own —
+ * on Google's API style the colon is reserved for the verb.
+ */
+function matchVertex(path: string): RouteMatch | null {
+  const prefix = '/models/';
+  if (!path.startsWith(prefix)) return null;
+  const rest = path.slice(prefix.length);
+  const at = rest.lastIndexOf(':');
+  if (at <= 0) return null;
+
+  const model = decodeURIComponent(rest.slice(0, at));
+  const stream = VERTEX_VERBS[rest.slice(at + 1)];
+  if (stream === undefined || model.includes('/')) return null;
+
+  return { operation: 'responses.create', surface: 'anthropic.vertex', model, stream };
+}
+
 /** The id after a prefix, or `''`. Rejects nested paths such as `/files/{id}/content`. */
 function idAfter(path: string, prefix: string): string {
   if (!path.startsWith(prefix)) return '';
@@ -101,6 +139,7 @@ function idAfter(path: string, prefix: string): string {
 
 export type RouteSpec =
   | { operation: 'responses.create'; surface: 'anthropic.messages' }
+  | { operation: 'responses.create'; surface: 'anthropic.vertex'; model: string; stream: boolean }
   | { operation: 'models.list'; surface: 'anthropic.models' }
   | { operation: 'models.get'; surface: 'anthropic.models'; model: string }
   | { operation: 'files.create'; surface: 'anthropic.files' }
@@ -113,6 +152,10 @@ export function routeFor(spec: RouteSpec): { method: HttpMethod; path: string } 
   const v = `/${API_VERSION}`;
   switch (spec.operation) {
     case 'responses.create':
+      if (spec.surface === 'anthropic.vertex') {
+        const verb = spec.stream ? 'streamRawPredict' : 'rawPredict';
+        return { method: 'POST', path: `${v}/models/${encodeURIComponent(spec.model)}:${verb}` };
+      }
       return { method: 'POST', path: `${v}/messages` };
     case 'models.list':
       return { method: 'GET', path: `${v}/models` };

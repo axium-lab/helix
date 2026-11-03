@@ -161,15 +161,34 @@ different address**. It speaks the same language as OpenAI but lives at another 
 and authenticates differently — and adding it required **no translation code at
 all**, which is the clearest evidence the split was right.
 
-Six exist today: `OpenAITransport`, `AzureTransport`, `GeminiTransport`,
+Eight exist today: `OpenAITransport`, `AzureTransport`, `GeminiTransport`,
 `GeminiEnterpriseTransport`, `OpenAICompatibleTransport` (Groq, Ollama, OpenRouter,
-vLLM…) and `AnthropicTransport`.
+vLLM…), `AnthropicTransport`, `FoundryAnthropicTransport` and
+`VertexAnthropicTransport`.
 
 **Gemini Enterprise is the clearest proof of the split, cleaner than Azure.** It answers
 `generateContent` byte-identically to Google AI Studio, so the `gemini` dialect
 reached it with two lines changed — and those two were about *it naming its model
 collection differently*, not about its address. Everything else is
 rewriting paths and minting an OAuth token, which is what a courier is for.
+
+### When the body changes, it is a surface, not a transport
+
+Claude on Vertex AI was the case that forced this rule to be written down. It
+speaks the Messages wire, but with `model` in the URL, `anthropic_version` as a
+body field instead of a header, and streaming chosen by the verb. A transport
+could have done that by editing the payload — and it would have been the third
+body-reading exception the warning below is about.
+
+It is not a transport concern. The test is simple: **if the JSON changes, it is
+the dialect's job**; if only the host, the path or the headers change, it is the
+transport's. Azure was a transport because the body was byte-identical. Vertex
+is a *surface* of the `anthropic` dialect, `anthropic.vertex`, opt-in through
+`EncodeOptions.surface` exactly like `gemini.interactions` — and
+`VertexAnthropicTransport` then carries the `/models/{m}:verb` path over to
+Google's publisher prefix without reading a byte, the way Gemini Enterprise does.
+The same shape would serve Bedrock (`/model/{id}/invoke`, `anthropic_version`
+in the body), as a second surface and a SigV4 transport.
 
 ### The rule has two documented exceptions
 

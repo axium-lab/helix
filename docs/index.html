@@ -177,12 +177,12 @@ console.<span class="tok-fn">log</span>(res.output_text);</code></pre>
         <tbody>
           <tr><td><code>openai</code></td><td><span class="badge ok">✅ Complete</span></td><td><code>/v1/chat/completions</code> and <code>/v1/responses</code></td></tr>
           <tr><td><code>gemini</code></td><td><span class="badge ok">✅ Complete</span></td><td><code>generateContent</code> and <code>streamGenerateContent</code></td></tr>
-          <tr><td><code>anthropic</code></td><td><span class="badge ok">✅ Complete</span></td><td><code>/v1/messages</code></td></tr>
+          <tr><td><code>anthropic</code></td><td><span class="badge ok">✅ Complete</span></td><td><code>/v1/messages</code>, and <code>/v1/models/{m}:rawPredict</code> as the opt-in Vertex surface</td></tr>
         </tbody>
       </table>
       <div class="callout">
         The <code>anthropic</code> dialect reaches four endpoints — Anthropic itself, Claude in Microsoft Foundry,
-        Claude on Vertex AI and Claude on Bedrock. The first two have a transport today. The registry is now a complete
+        Claude on Vertex AI and Claude on Bedrock. The first three have a transport today. The registry is now a complete
         <code>Record</code>, so a missing dialect is a compile error rather than an <code>undefined</code> at runtime.
       </div>
 
@@ -198,7 +198,7 @@ console.<span class="tok-fn">log</span>(res.output_text);</code></pre>
           <tr><td><code>GeminiEnterpriseTransport</code></td><td><code>gemini</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge warn">⚠️ via Cloud Storage</span></td></tr>
           <tr><td><code>AnthropicTransport</code></td><td><code>anthropic</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td></tr>
           <tr><td><code>FoundryAnthropicTransport</code></td><td><code>anthropic</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge soon">❌ no Models API</span></td><td><span class="badge warn">⚠️ per hosting</span></td></tr>
-          <tr><td>Claude on Vertex</td><td><code>anthropic</code></td><td colspan="4"><span class="badge soon">Dialect ready, transport pending</span></td></tr>
+          <tr><td><code>VertexAnthropicTransport</code></td><td><code>anthropic</code>, on <code>anthropic.vertex</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge soon">❌ no Models API</span></td><td><span class="badge soon">❌ no Files API</span></td></tr>
           <tr><td>Bedrock</td><td><code>anthropic</code></td><td colspan="4"><span class="badge soon">Not planned</span></td></tr>
         </tbody>
       </table>
@@ -269,7 +269,7 @@ console.<span class="tok-fn">log</span>(res.output_text);</code></pre>
         plain objects where things are pure functions</strong> — dialects hold no credentials, touch no network
         and are deterministic, so there is nothing to instantiate.
       </div>
-      <p>The two documented exceptions, both transports that must read a body: Azure needs the deployment name from <code>body.model</code> for its URL, and Gemini's file upload is a two-step resumable exchange. <strong>A third would mean the contract should grow multi-step operations rather than collect exceptions.</strong></p>
+      <p>The two documented exceptions, both transports that must read a body: Azure needs the deployment name from <code>body.model</code> for its URL, and Gemini's file upload is a two-step resumable exchange. <strong>A third would mean the contract should grow multi-step operations rather than collect exceptions.</strong> The corollary, written down for Claude on Vertex AI: if the JSON body changes, it is a surface of the dialect, not a transport.</p>
     </section>
   </main>
 </div>

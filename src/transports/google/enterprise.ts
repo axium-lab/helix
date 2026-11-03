@@ -48,6 +48,7 @@ import type { HttpTransportConfig } from '../base.js';
 import { GoogleAuth } from './auth.js';
 import type { GoogleAuthConfig } from './auth.js';
 import { GeminiEnterpriseFiles } from './enterprise-files.js';
+import { hostFor, publisherPath } from './endpoint.js';
 
 export interface GeminiEnterpriseTransportConfig
   extends HttpTransportConfig,
@@ -82,15 +83,6 @@ export interface GeminiEnterpriseTransportConfig
 
 const DEFAULT_PUBLISHER = 'google';
 const DEFAULT_API_VERSION = 'v1';
-
-/**
- * The multi-region locations, which get a host of their own shape.
- *
- * `us` and `eu` today; Google's own SDK keeps the same closed set. They are not
- * regions and not `global` either — data stays within the continent, and the
- * endpoint says so in its name (`rep` for regional endpoint).
- */
-const MULTI_REGIONS = new Set(['us', 'eu']);
 
 /**
  * The model catalogue is pinned to `v1beta1`, on purpose.
@@ -257,50 +249,20 @@ export class GeminiEnterpriseTransport extends HttpTransport {
     return req;
   }
 
-  /**
-   * Where generation happens:
-   * `/{apiVersion}/projects/{project}/locations/{location}/publishers/{publisher}`
-   *
-   * Note that `global` and the multi-regions keep their path segment even
-   * though the host is built another way. Two independent rules; collapsing
-   * them is the obvious bug, so they are written apart.
-   */
+  /** Where generation happens; the layout is Google's, so it lives in `endpoint.ts`. */
   private inference(): string {
-    return (
-      `/${this.apiVersion}/projects/${this.projectId}` +
-      `/locations/${this.location}/publishers/${this.publisher}`
-    );
+    return publisherPath({
+      apiVersion: this.apiVersion,
+      projectId: this.projectId,
+      location: this.location,
+      publisher: this.publisher,
+    });
   }
 
   /** Where models are enumerated: global, and on its own pinned version. */
   private catalogue(): string {
     return `/${MODELS_API_VERSION}/publishers/${this.publisher}`;
   }
-}
-
-/**
- * The host the location is served on — three shapes, not two variations of one.
- *
- *   global          https://aiplatform.googleapis.com
- *   us, eu          https://aiplatform.{location}.rep.googleapis.com
- *   us-central1, …  https://{location}-aiplatform.googleapis.com
- *
- * Written as three returns because they share no structure: the multi-region
- * host puts the location in a label of its own, on a different domain, and a
- * location that falls through to the last line while belonging on another builds
- * a name that `*.googleapis.com` resolves anyway — so the request reaches Google
- * and comes back as an HTML 404 rather than as a DNS failure.
- *
- * An explicit `baseUrl` always wins over this, which is how the mock is reached.
- */
-function hostFor(location: string): string {
-  if (location === 'global') return 'https://aiplatform.googleapis.com';
-
-  if (MULTI_REGIONS.has(location)) {
-    return `https://aiplatform.${location}.rep.googleapis.com`;
-  }
-
-  return `https://${location}-aiplatform.googleapis.com`;
 }
 
 /** Both the upload path and the versioned file routes the dialect can emit. */
