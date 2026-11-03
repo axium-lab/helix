@@ -8,6 +8,8 @@ with pre-1.0 conventions: minor bumps signal BREAKING changes; patch bumps are s
 
 ## [Unreleased]
 
+## [0.4.0] — 2026-11-03
+
 ### Added
 
 - **The `anthropic` dialect** — `POST /v1/messages`, generation, streaming in
