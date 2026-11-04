@@ -5,6 +5,12 @@
 #   ./scripts/release.sh            # ask before the two irreversible steps
 #   ./scripts/release.sh --yes      # no prompts (CI)
 #   ./scripts/release.sh --dry-run  # print what it would do, touch nothing
+#   ./scripts/release.sh --tag=beta # publish under a dist-tag other than latest
+#                                   # (prefer ./scripts/release-beta.sh)
+#
+# The dist-tag and the version must agree: a prerelease (`1.2.3-beta.0`) is
+# refused under `latest`, and a stable version is refused under anything else.
+# Either mistake is cheap to make and awkward to undo, so the script checks.
 #
 # Order is deliberate: tag and push first, publish last. A tag is deletable; a
 # published version is not — npm refuses to reuse `name@version` even after an
@@ -20,13 +26,16 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 ASSUME_YES=0
 DRY_RUN=0
+DIST_TAG=latest
 for arg in "$@"; do
   case "$arg" in
     --yes|-y) ASSUME_YES=1 ;;
     --dry-run|-n) DRY_RUN=1 ;;
+    --tag=*) DIST_TAG="${arg#--tag=}" ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done
+[ -n "$DIST_TAG" ] || { echo '--tag= needs a value' >&2; exit 2; }
 
 info() { printf '\033[1;34m→\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m!\033[0m %s\n' "$*" >&2; }
@@ -61,7 +70,19 @@ BRANCH=$(git rev-parse --abbrev-ref HEAD)
 
 [ -n "$VERSION" ] || die 'no version in package.json'
 
-info "${NAME}@${VERSION}  (tag ${TAG}, branch ${BRANCH})"
+# Semver: anything after a hyphen is a prerelease identifier.
+case "$VERSION" in
+  *-*) IS_PRERELEASE=1 ;;
+  *)   IS_PRERELEASE=0 ;;
+esac
+if [ "$DIST_TAG" = latest ] && [ "$IS_PRERELEASE" -eq 1 ]; then
+  die "${VERSION} is a prerelease — publishing it as 'latest' would hand it to every plain 'npm install'; use ./scripts/release-beta.sh"
+fi
+if [ "$DIST_TAG" != latest ] && [ "$IS_PRERELEASE" -eq 0 ]; then
+  die "${VERSION} is a stable version — publishing it under '${DIST_TAG}' would hide it from 'npm install'; use ./scripts/release.sh"
+fi
+
+info "${NAME}@${VERSION}  (tag ${TAG}, dist-tag ${DIST_TAG}, branch ${BRANCH})"
 
 # A dirty tree means the tag would not describe what gets published: `npm
 # publish` packs the working directory, not the commit.
@@ -122,11 +143,16 @@ run git push origin "${TAG}"
 
 # ------------------------------------------------------------------ publish --
 
-confirm "publish ${NAME}@${VERSION} to npm (public, irreversible)?"
+confirm "publish ${NAME}@${VERSION} to npm under dist-tag '${DIST_TAG}' (public, irreversible)?"
 
 info 'publishing'
 # `access` comes from publishConfig in package.json; --provenance is omitted
-# because it only works from a CI runner with an OIDC token.
-run npm publish
+# because it only works from a CI runner with an OIDC token. --tag is always
+# passed explicitly so a stray `publishConfig.tag` can never override it.
+run npm publish --tag "${DIST_TAG}"
 
-info "done — ${NAME}@${VERSION} published and tagged ${TAG}"
+info "done — ${NAME}@${VERSION} published as '${DIST_TAG}' and tagged ${TAG}"
+if [ "$DIST_TAG" != latest ]; then
+  info "install with: npm install ${NAME}@${DIST_TAG}"
+  info "promote later with: npm dist-tag add ${NAME}@${VERSION} latest"
+fi
