@@ -5,6 +5,7 @@ import {
   GeminiTransport,
   AnthropicTransport,
   FoundryAnthropicTransport,
+  FoundryOpenAITransport,
 } from '../../src/transports/index.js';
 import { isHelixError } from '../../src/core/index.js';
 import type { HelixRequest } from '../../src/core/index.js';
@@ -483,6 +484,88 @@ describe.skipIf(SKIP_MOCK)('Foundry Anthropic against llm-mock', () => {
       await expect(
         helix.files.create({ file: new Uint8Array([1]), filename: 'a.txt' }),
       ).rejects.toSatisfy((err: unknown) => isHelixError(err) && err.provider === 'foundry');
+    },
+    NETWORK_TIMEOUT_MS,
+  );
+});
+
+/**
+ * The OpenAI door of Microsoft Foundry, against llm-mock's `/openai/v1`.
+ *
+ * The transport adds the `/openai` prefix itself, so pointing it at the mock's
+ * root lands on exactly the prefix the mock serves. The mock honours only
+ * `Authorization: Bearer` on this route, which is the Entra ID form; the
+ * `api-key` form a key takes is covered by the unit tier.
+ */
+describe.skipIf(SKIP_MOCK)('Foundry OpenAI against llm-mock', () => {
+  const PROMPT: HelixRequest = {
+    model: 'gpt-4o-mini',
+    instructions: 'Be concise.',
+    input: [
+      { role: 'user', content: [{ type: 'input_text', text: 'Say hello.' }] },
+    ],
+    max_output_tokens: 64,
+  };
+
+  const foundryHelix = (accessToken = MOCK.apiKey) =>
+    new Helix({
+      transport: new FoundryOpenAITransport({ accessToken, baseUrl: MOCK.root }),
+    });
+
+  it(
+    'completes a generation end to end through the /openai prefix',
+    async () => {
+      const res = await foundryHelix().responses.create(PROMPT);
+
+      expect(res.object).toBe('response');
+      expect(res.status).toBe('completed');
+      expect(res.finish_reason).toBe('end_turn');
+      expect(res.output_text).toContain('Say hello.');
+      expect(res.metadata.provider).toBe('openai');
+    },
+    NETWORK_TIMEOUT_MS,
+  );
+
+  it(
+    'streams to a completed response',
+    async () => {
+      let done = false;
+      for await (const event of foundryHelix().responses.stream(PROMPT)) {
+        if (event.type === 'response.done') {
+          done = true;
+          expect(event.response.status).toBe('completed');
+        }
+      }
+      expect(done).toBe(true);
+    },
+    NETWORK_TIMEOUT_MS,
+  );
+
+  it(
+    'lists models, which this door serves unlike the Claude one',
+    async () => {
+      const helix = foundryHelix();
+      expect(helix.capabilities.models).toBe(true);
+      const models = await helix.models.list();
+      expect(models.length).toBeGreaterThan(0);
+      await expect(helix.test.connection()).resolves.toBe(true);
+    },
+    NETWORK_TIMEOUT_MS,
+  );
+
+  it(
+    'is rejected with the canonical bad token, as an auth error',
+    async () => {
+      try {
+        await foundryHelix(MOCK.invalidApiKey).responses.create(PROMPT);
+        expect.unreachable('should have thrown');
+      } catch (err) {
+        expect(isHelixError(err)).toBe(true);
+        if (isHelixError(err)) {
+          expect(err.category).toBe('auth_error');
+          expect(err.httpStatus).toBe(401);
+        }
+      }
     },
     NETWORK_TIMEOUT_MS,
   );

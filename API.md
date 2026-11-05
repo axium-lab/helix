@@ -125,6 +125,8 @@ new GeminiEnterpriseTransport({ projectId, location, baseUrl?, publisher?,
                                 apiVersion?, bucketUri?,
                                 credentials? | accessToken? | getAccessToken? })
 new AnthropicTransport({ apiKey, baseUrl?, apiVersion?, betas?, workspaceId? })
+new FoundryOpenAITransport({ apiKey? | credentials? | accessToken? | getAccessToken?,
+                             resource? | baseUrl?, scope?, managedIdentityClientId? })
 new FoundryAnthropicTransport({ apiKey? | credentials? | accessToken? | getAccessToken?,
                                 resource? | baseUrl?, hosting?, apiVersion?, betas?,
                                 scope?, managedIdentityClientId? })
@@ -140,6 +142,15 @@ All accept `timeoutMs` and `fetchImpl`. Equivalent factories exist as
 `capabilities.responseState: false`. `apiVersion` overrides the
 `anthropic-version` header the dialect writes (`2023-06-01`); `betas` becomes
 `anthropic-beta`; `workspaceId` becomes `anthropic-workspace-id`.
+
+`FoundryOpenAITransport` is the `openai` dialect behind a Microsoft Foundry
+resource's v1 route: `https://{resource}.services.ai.azure.com/openai/v1/*`, also
+served by a classic `openai.azure.com` host. It takes `resource` or `baseUrl`
+(not both; a trailing `/openai` or `/openai/v1` is dropped), sends a key as
+`api-key` or an Entra ID token as `Authorization: Bearer`, strips any
+`authorization`, `x-api-key` or `api-key` on the envelope, and reports the full
+capability set. It rewrites nothing: every path, known to the dialect or not, is
+forwarded under the prefix.
 
 `FoundryAnthropicTransport` is the same dialect behind a Microsoft Foundry
 resource: `https://{resource}.services.ai.azure.com/anthropic/v1/*`. It takes
@@ -191,9 +202,10 @@ export declare class GoogleAuth {
 Exported for its own sake: reaching a sibling Google API needs exactly this, and
 should not require adding `google-auth-library`.
 
-### Microsoft Entra ID on `AzureTransport` and `FoundryAnthropicTransport`
+### Microsoft Entra ID on the Azure transports
 
-Both take `apiKey` **or** an Entra ID credential, never both (`invalid_request`
+`AzureTransport`, `FoundryOpenAITransport` and `FoundryAnthropicTransport` take
+`apiKey` **or** an Entra ID credential, never both (`invalid_request`
 from the constructor). Without `apiKey`, the token goes in `Authorization:
 Bearer` and resolves in the same order as Google's:
 
@@ -209,8 +221,8 @@ Bearer` and resolves in the same order as Google's:
    `169.254.169.254`, probed with a one-second timeout. `managedIdentityClientId`
    selects a user-assigned identity.
 
-`scope` defaults per transport — `https://ai.azure.com/.default` on Foundry,
-`https://cognitiveservices.azure.com/.default` on Azure OpenAI — and a managed
+`scope` defaults per transport — `https://ai.azure.com/.default` on the Claude
+door, `https://cognitiveservices.azure.com/.default` on the two OpenAI doors — and a managed
 identity endpoint is asked for the same string without `/.default`. Workload
 Identity on AKS and Azure Arc read files, so they go through `getAccessToken`.
 
@@ -588,7 +600,7 @@ may already have rendered half an answer, and throwing would discard that contex
 Helix, Responses, Files, Models, Test
 HttpTransport, OpenAITransport, OpenAICompatibleTransport
 GeminiTransport, GeminiEnterpriseTransport, AzureTransport, AnthropicTransport
-FoundryAnthropicTransport, VertexAnthropicTransport
+FoundryOpenAITransport, FoundryAnthropicTransport, VertexAnthropicTransport
 transports, GoogleAuth, AzureAuth, BearerAuth
 dialects, openaiDialect, geminiDialect, anthropicDialect
 decodeGenerateUsage, decodeInteractionUsage, decodeChatUsage, decodeResponsesUsage

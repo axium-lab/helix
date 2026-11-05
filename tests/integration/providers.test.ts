@@ -6,6 +6,7 @@ import {
   GeminiEnterpriseTransport,
   AnthropicTransport,
   FoundryAnthropicTransport,
+  FoundryOpenAITransport,
   VertexAnthropicTransport,
 } from '../../src/transports/index.js';
 import type { HelixRequest } from '../../src/core/index.js';
@@ -53,6 +54,8 @@ const VERTEX_ANTHROPIC_LOCATION = process.env.HELIX_VERTEX_ANTHROPIC_LOCATION ??
 const FOUNDRY_RESOURCE = process.env.HELIX_FOUNDRY_RESOURCE ?? '';
 /** A deployment name, which defaults to the model id in the Foundry portal. */
 const FOUNDRY_DEPLOYMENT = process.env.HELIX_FOUNDRY_DEPLOYMENT ?? 'claude-haiku-5-5';
+/** Any non-Claude deployment on the same resource, for the `/openai/v1` door. */
+const FOUNDRY_OPENAI_DEPLOYMENT = process.env.HELIX_FOUNDRY_OPENAI_DEPLOYMENT ?? 'gpt-4o-mini';
 const GEMINI_ENTERPRISE_PROJECT = process.env.HELIX_GEMINI_ENTERPRISE_PROJECT ?? '';
 const GEMINI_ENTERPRISE_CREDENTIALS = process.env.HELIX_GEMINI_ENTERPRISE_CREDENTIALS ?? '';
 const GEMINI_ENTERPRISE_LOCATION = process.env.HELIX_GEMINI_ENTERPRISE_LOCATION ?? 'us-central1';
@@ -525,6 +528,74 @@ describe.skipIf(!FOUNDRY_CREDENTIAL_CONFIGURED || FOUNDRY_RESOURCE === '')('Clau
       const helix = foundry();
       expect(helix.capabilities.models).toBe(false);
       await expect(helix.test.connection()).resolves.toBe(false);
+    },
+    TIMEOUT_MS,
+  );
+});
+
+describe.skipIf(!FOUNDRY_CREDENTIAL_CONFIGURED || FOUNDRY_RESOURCE === '')('Microsoft Foundry, /openai/v1 door, live', () => {
+  // Same credential precedence as the Claude door above; same resource, other door.
+  const credential = () =>
+    FOUNDRY_KEY !== ''
+      ? { apiKey: FOUNDRY_KEY }
+      : FOUNDRY_ACCESS_TOKEN !== ''
+        ? { accessToken: FOUNDRY_ACCESS_TOKEN }
+        : {
+            credentials: {
+              tenantId: FOUNDRY_TENANT_ID,
+              clientId: FOUNDRY_CLIENT_ID,
+              clientSecret: FOUNDRY_CLIENT_SECRET,
+            },
+          };
+
+  const foundry = () =>
+    new Helix({
+      transport: new FoundryOpenAITransport({ ...credential(), resource: FOUNDRY_RESOURCE }),
+    });
+
+  it(
+    'accepts our request and returns a decodable response',
+    async () => {
+      // What only Microsoft can confirm: the `/openai/v1` prefix, no api-version,
+      // the deployment taken from the body, and `api-key` on this route.
+      const res = await foundry().responses.create({ ...PROMPT, model: FOUNDRY_OPENAI_DEPLOYMENT });
+
+      expect(res.status).toBe('completed');
+      expect(res.output_text.length).toBeGreaterThan(0);
+      expect(res.usage.input_tokens).toBeGreaterThan(0);
+      expect(res.usage.output_tokens).toBeGreaterThan(0);
+      expect(res.metadata.provider).toBe('openai');
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'streams to a completed response',
+    async () => {
+      let done = false;
+      for await (const event of foundry().responses.stream({
+        ...PROMPT,
+        model: FOUNDRY_OPENAI_DEPLOYMENT,
+      })) {
+        if (event.type === 'response.done') {
+          done = true;
+          expect(event.response.status).toBe('completed');
+          expect(event.response.output_text.length).toBeGreaterThan(0);
+        }
+      }
+      expect(done).toBe(true);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'lists models through /openai/v1/models, so connectivity reads true',
+    async () => {
+      const helix = foundry();
+      expect(helix.capabilities.models).toBe(true);
+      await expect(helix.test.connection()).resolves.toBe(true);
+      const models = await helix.models.list();
+      expect(models.length).toBeGreaterThan(0);
     },
     TIMEOUT_MS,
   );

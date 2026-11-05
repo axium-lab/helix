@@ -6,7 +6,9 @@
  * dialects, not dialects of their own, and both are now built: between them they
  * add two endpoints and zero lines of translation. Claude in Microsoft Foundry and
  * Claude on Vertex AI are the third and fourth of the kind — the `anthropic`
- * dialect behind an Azure address and behind Google's publisher endpoints.
+ * dialect behind an Azure address and behind Google's publisher endpoints — and
+ * the OpenAI door of Foundry (`azure/foundry-openai.ts`) the fifth: the `openai`
+ * dialect behind the v1 route, where a prefix is the whole transport.
  *
  * ## Layout
  *
@@ -38,6 +40,8 @@ import type { GeminiEnterpriseTransportConfig } from './google/enterprise.js';
 import { AnthropicTransport } from './anthropic/anthropic.js';
 import type { AnthropicTransportConfig } from './anthropic/anthropic.js';
 import { FoundryAnthropicTransport } from './azure/foundry-anthropic.js';
+import { FoundryOpenAITransport } from './azure/foundry-openai.js';
+import type { FoundryOpenAITransportConfig } from './azure/foundry-openai.js';
 import { VertexAnthropicTransport } from './google/vertex-anthropic.js';
 import type { VertexAnthropicTransportConfig } from './google/vertex-anthropic.js';
 import type {
@@ -57,6 +61,7 @@ export {
   GeminiEnterpriseTransport,
   AnthropicTransport,
   FoundryAnthropicTransport,
+  FoundryOpenAITransport,
   VertexAnthropicTransport,
 };
 export type {
@@ -68,6 +73,7 @@ export type {
   AnthropicTransportConfig,
   FoundryAnthropicTransportConfig,
   FoundryHosting,
+  FoundryOpenAITransportConfig,
   VertexAnthropicTransportConfig,
 };
 
@@ -109,6 +115,7 @@ export const transports = {
   anthropic: (config: AnthropicTransportConfig) => new AnthropicTransport(config),
   foundryAnthropic: (config: FoundryAnthropicTransportConfig) =>
     new FoundryAnthropicTransport(config),
+  foundryOpenAI: (config: FoundryOpenAITransportConfig) => new FoundryOpenAITransport(config),
   vertexAnthropic: (config: VertexAnthropicTransportConfig) =>
     new VertexAnthropicTransport(config),
 } as const;

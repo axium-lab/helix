@@ -10,6 +10,25 @@ with pre-1.0 conventions: minor bumps signal BREAKING changes; patch bumps are s
 
 ### Added
 
+- **`FoundryOpenAITransport`** — the OpenAI door of a Microsoft Foundry resource,
+  the `/openai/v1` route Microsoft recommends: no `api-version`, model in the
+  body, every catalogue model but Claude (GPT, Grok, DeepSeek, Llama, MAI). The
+  `openai` dialect behind an `/openai` prefix and a credential, nothing else:
+  unlike `AzureTransport` it rewrites no paths, so a route the dialect has no
+  operation for (`/v1/embeddings`, `/v1/responses/{id}`, `/v1/files/{id}/content`)
+  is forwarded as-is — the property a pass-through proxy needs and the
+  deployments door cannot offer. Takes `resource` or `baseUrl` (a classic
+  `openai.azure.com` host serves the route too), a key as `api-key` or Entra ID
+  through `AzureAuth` with the `cognitiveservices` scope, and strips client
+  credentials like its siblings. Replaces the `OpenAICompatibleTransport`
+  workaround the README used to suggest. Unit-tested with a mocked `fetch`;
+  the mock tier runs it against llm-mock's `/openai/v1` with a bearer (the only
+  credential the mock honours there); the integration suite self-skips without
+  `HELIX_FOUNDRY_RESOURCE` and a credential.
+- README: other vendors' deployments do work through `AzureTransport`'s
+  deployments route on a Foundry resource (Grok, verified live by the team);
+  the earlier "do not count on them" is gone.
+
 - **Microsoft Entra ID on `AzureTransport` and `FoundryAnthropicTransport`**,
   through a new `AzureAuth` built on the same core as `GoogleAuth`. `apiKey` is
   now optional on both; without it the transport sends `Authorization: Bearer`,
