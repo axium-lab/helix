@@ -38,8 +38,11 @@
  *   key as `Authorization: Bearer` on this route; the native header is used
  *   because it stays unambiguous once a resource has local auth disabled.
  * - **Microsoft Entra ID** goes in `Authorization: Bearer`, minted by
- *   `AzureAuth` for the `https://cognitiveservices.azure.com/.default` scope —
- *   the Azure OpenAI audience, the same one `AzureTransport` uses.
+ *   `AzureAuth` for the `https://ai.azure.com/.default` scope — the Foundry
+ *   audience, the same one `FoundryAnthropicTransport` uses and the one
+ *   Microsoft's v1 samples mint for, on either host. The older Azure OpenAI
+ *   audience (`https://cognitiveservices.azure.com/.default`, what
+ *   `AzureTransport` uses) is one `scope` away.
  *
  * A key *and* an Entra credential together is refused in the constructor; a
  * config with neither is the managed identity path. The rule and its reasons
@@ -53,7 +56,6 @@ import { HttpTransport } from '../base.js';
 import type { HttpTransportConfig } from '../base.js';
 import { AzureAuth, resolveCredential, stripCredentials } from './auth.js';
 import type { AzureAuthConfig } from './auth.js';
-import { AZURE_OPENAI_SCOPE } from './azure.js';
 
 export interface FoundryOpenAITransportConfig extends HttpTransportConfig, AzureAuthConfig {
   /**
@@ -76,6 +78,9 @@ export interface FoundryOpenAITransportConfig extends HttpTransportConfig, Azure
 }
 
 const FOUNDRY_HOST_SUFFIX = '.services.ai.azure.com';
+
+/** The audience Foundry's data plane checks an Entra token against. */
+export const FOUNDRY_SCOPE = 'https://ai.azure.com/.default';
 
 export class FoundryOpenAITransport extends HttpTransport {
   /** Same dialect as OpenAI proper and `AzureTransport`; only the address differs. */
@@ -102,7 +107,7 @@ export class FoundryOpenAITransport extends HttpTransport {
     if (credential.kind === 'key') {
       this.apiKey = credential.apiKey;
     } else {
-      this.auth = new AzureAuth({ ...credential.auth, scope: config.scope ?? AZURE_OPENAI_SCOPE });
+      this.auth = new AzureAuth({ ...credential.auth, scope: config.scope ?? FOUNDRY_SCOPE });
     }
   }
 

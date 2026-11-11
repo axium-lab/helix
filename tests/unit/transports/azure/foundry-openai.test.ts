@@ -303,8 +303,8 @@ describe('FoundryOpenAITransport — Microsoft Entra ID', () => {
       'https://my-resource.services.ai.azure.com/openai/v1/chat/completions',
     ]);
     const form = new URLSearchParams(fetchImpl.mock.calls[0]?.[1]?.body ?? '');
-    // The Azure OpenAI audience, not Foundry's: this door is Azure OpenAI's route.
-    expect(form.get('scope')).toBe('https://cognitiveservices.azure.com/.default');
+    // The Foundry audience, as on the Claude door: what Microsoft's v1 samples use.
+    expect(form.get('scope')).toBe('https://ai.azure.com/.default');
     expect(fetchImpl.mock.calls[1]?.[1]?.headers.authorization).toBe('Bearer eyJ.entra');
     expect(fetchImpl.mock.calls[1]?.[1]?.headers['api-key']).toBeUndefined();
   });
@@ -316,12 +316,12 @@ describe('FoundryOpenAITransport — Microsoft Entra ID', () => {
     await new FoundryOpenAITransport({
       resource: 'my-resource',
       credentials: { tenantId: 't', clientId: 'c', clientSecret: 's' },
-      scope: 'https://ai.azure.com/.default',
+      scope: 'https://cognitiveservices.azure.com/.default',
       fetchImpl: fetchImpl as unknown as typeof fetch,
     }).prepare(POST);
 
     const form = new URLSearchParams(fetchImpl.mock.calls[0]?.[1]?.body ?? '');
-    expect(form.get('scope')).toBe('https://ai.azure.com/.default');
+    expect(form.get('scope')).toBe('https://cognitiveservices.azure.com/.default');
   });
 
   it('still drops any credential the client sent, in bearer mode too', async () => {

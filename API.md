@@ -221,8 +221,8 @@ Bearer` and resolves in the same order as Google's:
    `169.254.169.254`, probed with a one-second timeout. `managedIdentityClientId`
    selects a user-assigned identity.
 
-`scope` defaults per transport — `https://ai.azure.com/.default` on the Claude
-door, `https://cognitiveservices.azure.com/.default` on the two OpenAI doors — and a managed
+`scope` defaults per transport — `https://ai.azure.com/.default` on the two
+Foundry doors, `https://cognitiveservices.azure.com/.default` on `AzureTransport` — and a managed
 identity endpoint is asked for the same string without `/.default`. Workload
 Identity on AKS and Azure Arc read files, so they go through `getAccessToken`.
 

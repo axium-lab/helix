@@ -39,7 +39,8 @@
  * ## Scope is the caller's
  *
  * Entra tokens are minted *for* a resource, and the Azure transports do not
- * agree on which: Foundry wants `https://ai.azure.com/.default`, Azure OpenAI
+ * agree on which: the two Foundry doors want `https://ai.azure.com/.default`,
+ * the Azure OpenAI deployments API
  * `https://cognitiveservices.azure.com/.default`. So `scope` is required here
  * and each transport supplies its own default. A managed identity endpoint
  * takes the bare `resource` instead — the same string with `/.default` cut off,

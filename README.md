@@ -224,8 +224,8 @@ new FoundryAnthropicTransport({
 new FoundryAnthropicTransport(where);
 ```
 
-The scope is the transport's — `https://ai.azure.com/.default` for the Claude
-door, `https://cognitiveservices.azure.com/.default` for the two OpenAI doors —
+The scope is the transport's — `https://ai.azure.com/.default` for the two
+Foundry doors, `https://cognitiveservices.azure.com/.default` for `AzureTransport` —
 and `scope` overrides it. A key **and** an Entra credential together is refused in the
 constructor. Nothing configured is not an error: it is the managed identity path,
 and off Azure it fails at the first request with a message naming the other

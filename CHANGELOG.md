@@ -19,7 +19,7 @@ with pre-1.0 conventions: minor bumps signal BREAKING changes; patch bumps are s
   is forwarded as-is — the property a pass-through proxy needs and the
   deployments door cannot offer. Takes `resource` or `baseUrl` (a classic
   `openai.azure.com` host serves the route too), a key as `api-key` or Entra ID
-  through `AzureAuth` with the `cognitiveservices` scope, and strips client
+  through `AzureAuth` with the `https://ai.azure.com/.default` scope, and strips client
   credentials like its siblings. Replaces the `OpenAICompatibleTransport`
   workaround the README used to suggest. Unit-tested with a mocked `fetch`;
   the mock tier runs it against llm-mock's `/openai/v1` with a bearer (the only
