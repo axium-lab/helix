@@ -59,6 +59,16 @@ with pre-1.0 conventions: minor bumps signal BREAKING changes; patch bumps are s
   `expires_in` as a string and falls back to `expires_on`, which is what Azure's
   identity endpoints send.
 
+### Changed
+
+- **`FoundryOpenAITransport` mints Entra tokens for `https://ai.azure.com/.default`**
+  by default (0.4.1-beta.3), the Foundry audience `FoundryAnthropicTransport`
+  already used and the one Microsoft's v1 samples request on both the
+  `services.ai.azure.com` and the `openai.azure.com` host. Up to 0.4.1-beta.2
+  the default was `https://cognitiveservices.azure.com/.default`; pass it as
+  `scope` to keep the old audience. `AzureTransport` is unchanged. Keys are
+  unaffected.
+
 ### Fixed
 
 - **`AzureTransport` now strips `authorization`, `x-api-key` and `api-key` from
