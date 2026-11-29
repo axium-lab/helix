@@ -2,8 +2,29 @@
   "name": "@axium-lab/helix",
   "version": "0.4.1-beta.3",
   "description": "Dialect translation across LLM providers (OpenAI, Anthropic, Gemini) plus a provider-agnostic SDK",
+  "keywords": [
+    "llm",
+    "openai",
+    "anthropic",
+    "claude",
+    "gemini",
+    "azure",
+    "vertex-ai",
+    "proxy",
+    "sdk",
+    "translation",
+    "dialect"
+  ],
   "license": "MIT",
   "author": "Axium Lab",
+  "contributors": [
+    "Luis Peris",
+    "Pedro Losas"
+  ],
+  "homepage": "https://github.com/axium-lab/helix#readme",
+  "bugs": {
+    "url": "https://github.com/axium-lab/helix/issues"
+  },
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -35,7 +56,10 @@
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "AUTHORS"
   ],
   "repository": {
     "type": "git",
