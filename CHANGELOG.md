@@ -310,7 +310,7 @@ read.
   but the last one is lost. Fine for every provider we have seen, which sends the
   whole object in one frame, but it is an assumption and not a guarantee.
 
-## [0.3.0] — 2026-08-15
+## 0.3.0 — 2026-08-15
 
 > **On the name.** This endpoint is what Google used to call **Vertex AI**. Google
 > is retiring that name, and its own service already says so — a 404 from it
@@ -408,7 +408,7 @@ which otherwise surfaces as an opaque ADC error.
   serve — `GeminiEnterpriseTransport` reports `responseState: false` and refuses
   those calls with a message pointing at `GeminiTransport`.
 
-## [0.2.1] — 2026-08-14
+## 0.2.1 — 2026-08-14
 
 ### Fixed
 
@@ -437,10 +437,11 @@ which otherwise surfaces as an opaque ADC error.
   entirely and answers 200 to the broken shape and the valid one alike; and the
   manual tier covered `gemini.generate` but not this surface.
 
-## [0.2.0] — 2026-08-10
+## 0.2.0 — 2026-08-10
 
-**`0.2.0` is a complete rewrite.** v0.1 is frozen under `old_code/` as a reference
-map of provider quirks; it is neither compiled nor tested. See
+**`0.2.0` is a complete rewrite.** v0.1 is preserved in git history under
+[`old_code/` at `51aa202`](https://github.com/axium-lab/helix/tree/51aa202/old_code)
+as a reference map of provider quirks; it is neither compiled nor tested. See
 [`README.md`](./README.md) for what is and is not supported, and
 [`CONCEPTS.md`](./CONCEPTS.md) for the design.
 
@@ -486,8 +487,7 @@ map of provider quirks; it is neither compiled nor tested. See
     `thinking_summaries`.
   - **Multi-turn tool use requires replaying the whole assistant turn**, reasoning
     included: the signature it carries is validated server-side. In exchange the
-    round trip works, which it does not on `generateContent` — see
-    `por-arreglar.md`.
+    round trip works, which it does not on `generateContent`.
 
   Native tools (`google_search`, `code_execution`, `url_context`, `file_search`,
   `google_maps`, `mcp_server`) survive a same-surface round trip through
@@ -577,9 +577,11 @@ Stated here because their absence is a compatibility fact, not a roadmap:
 - `HelixResponse` has no `passthrough`; provider extras on a response survive only
   in `metadata.raw`.
 
-## [0.1.0] — frozen on `main`
+## 0.1.0 — frozen on `main`
 
-Never published. Preserved under `old_code/`, with 8 ADRs in `old_code/docs/adr/`.
+Never published. Preserved in git history under
+[`old_code/` at `51aa202`](https://github.com/axium-lab/helix/tree/51aa202/old_code),
+with 8 ADRs in `old_code/docs/adr/`.
 
 ### Added
 
@@ -600,7 +602,7 @@ Never published. Preserved under `old_code/`, with 8 ADRs in `old_code/docs/adr/
 Carried forward as the motivation for `0.2.0`: no streaming, no tool calling, no
 Anthropic, and a request IR too narrow to translate without loss.
 
-## [0.0.1] — 2026-04-29
+## 0.0.1 — 2026-04-29
 
 Initial test release. The public API is unstable and may change without warning
 before `0.1.0`. Not intended for production workloads.
@@ -626,6 +628,7 @@ before `0.1.0`. Not intended for production workloads.
 - **BREAKING:** `provider: "custom"` removed from `HelixConfig`. Any
   OpenAI-compatible endpoint is reached via `provider: "openai"` with `baseUrl`.
 
-[Unreleased]: https://github.com/axium-lab/helix/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/axium-lab/helix/tree/main
-[0.0.1]: https://github.com/axium-lab/helix/releases/tag/v0.0.1
+[Unreleased]: https://github.com/axium-lab/helix/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/axium-lab/helix/compare/v0.3.2...v0.4.0
+[0.3.2]: https://github.com/axium-lab/helix/compare/v0.3.1...v0.3.2
+[0.3.1]: https://github.com/axium-lab/helix/releases/tag/v0.3.1
