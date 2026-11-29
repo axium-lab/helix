@@ -496,7 +496,7 @@ function decodeTools(tools: unknown): {
  * be read: a `schema` is scoped to `application/json` and a bare
  * `mime_type: 'application/json'` is the schema-less JSON mode.
  *
- * **Known defect, see `por-arreglar.md`:** the `audio`/`image`/`video` arms and
+ * **Known defect:** the `audio`/`image`/`video` arms and
  * the trailing entries of an array are dropped silently. `response_format` is in
  * `KNOWN_FIELDS`, so they do not reach `passthrough` either.
  */

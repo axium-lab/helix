@@ -59,8 +59,7 @@ directly onto `thinking_level`. Two things to know before switching:
 - **It exposes no sampling controls.** `temperature`, `top_p`, `top_k`, `n` and the
   penalties do not exist on this surface; each one warns when dropped.
 - **Multi-turn tool use needs the whole assistant turn replayed**, reasoning
-  included — the signature it carries is validated server-side. In exchange, the
-  round trip works, which it does not on `generateContent` (see `por-arreglar.md`).
+  included — the signature it carries is validated server-side.
 - **Agent interactions are refused**, not downgraded: `agent`, `agent_config` and
   `max_total_tokens` have no IR representation, so `decodeRequest` throws.
 - **Native tools do not translate.** `google_search`, `code_execution`,
