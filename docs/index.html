@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Helix — dialect translation across LLM providers</title>
-<meta name="description" content="Helix translates between LLM wire formats and ships a provider-agnostic SDK. One npm package, no server, zero runtime dependencies." />
+<meta name="description" content="Helix translates between LLM wire formats and ships a provider-agnostic SDK. One npm package, no server, no required runtime dependencies." />
 <meta name="theme-color" content="#0b0e14" />
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%235b7cfa'/><text x='16' y='23' font-family='monospace' font-size='15' font-weight='700' fill='%23ffffff' text-anchor='middle'>Hx</text></svg>" />
 <link rel="stylesheet" href="styles.css" />
@@ -27,12 +27,12 @@
 
 <header>
   <div class="wrap">
-    <span class="eyebrow">v0.2.0 · documentation</span>
+    <span class="eyebrow">v0.4.1-beta.3 · documentation</span>
     <h1>Helix</h1>
     <p class="sub">
       Translation between LLM wire formats, plus a provider-agnostic SDK.
       A single npm package with no server and no process of its own — it gets imported.
-      Two use cases from one engine, and zero runtime dependencies.
+      Two use cases from one engine, and no required runtime dependencies.
     </p>
   </div>
 </header>
@@ -100,16 +100,23 @@
           <tr><td><code>@axium-lab/helix</code></td><td>Everything: SDK, dialects, transports, core types</td></tr>
           <tr><td><code>@axium-lab/helix/dialects</code></td><td>The translators only — the better import for a proxy</td></tr>
           <tr><td><code>@axium-lab/helix/transports</code></td><td>The couriers only</td></tr>
-          <tr><td><code>@axium-lab/helix/core</code></td><td>The IR and error types, no runtime weight</td></tr>
+          <tr><td><code>@axium-lab/helix/core</code></td><td>The IR types, plus the small runtime helpers around them — <code>HelixError</code>, <code>ResponseAccumulator</code>, <code>eventsToResponse</code>, <code>normalizeHeaders</code>, <code>FULL_CAPABILITIES</code></td></tr>
         </tbody>
       </table>
       <div class="callout">
-        <strong>No runtime dependencies.</strong> <code>package.json</code> declares none. The provider SDKs are
+        <strong>No required runtime dependencies.</strong> <code>package.json</code> declares no <code>dependencies</code>. The provider SDKs are
         devDependencies used through <code>import type</code> only, to type foreign wire formats without shipping
         them — enforced by <code>verbatimModuleSyntax</code> and verified at build time by
         <code>scripts/check-dist.mjs</code>, which fails the build if any of them reaches the emitted
         <code>.d.ts</code>. A leaked type would turn a devDependency into a peer dependency for every consumer,
         and TypeScript gives no warning about it.
+      </div>
+      <div class="callout">
+        <strong>One <code>optionalDependency</code>:</strong> <code>@google-cloud/storage</code>, which backs <code>files.*</code>
+        on <a href="transports.html#gemini-enterprise">Gemini Enterprise</a>. It is reached through a dynamic
+        <code>import()</code> that only runs when you configure a bucket, and the bundler marks it external so it is
+        never inlined. Install it if you want files there; otherwise nothing changes for you. Everything else, OAuth
+        signing included, is plain <code>fetch</code> and <code>crypto.subtle</code>.
       </div>
     </section>
 
@@ -169,15 +176,15 @@ console.<span class="tok-fn">log</span>(res.output_text);</code></pre>
 
     <section id="support">
       <h2>Support matrix</h2>
-      <p class="section-sub">The honest version. Nothing below is aspirational — every ✅ is exercised by the test suite, and most of it against a live server.</p>
+      <p class="section-sub">The honest version. Every ✅ is exercised by the test suite, but <strong>the suite is mostly unit and mock</strong>. Only four endpoints have ever been called for real from these tests — OpenAI, Anthropic, Gemini and Gemini Enterprise, each with a handful of cheap calls — and that tier self-skips without credentials. Anything else marked ✅ is "the request we build looks right", which is weaker.</p>
 
       <h3>Dialects</h3>
       <table>
         <thead><tr><th>Dialect</th><th>Status</th><th>Surfaces</th></tr></thead>
         <tbody>
-          <tr><td><code>openai</code></td><td><span class="badge ok">✅ Complete</span></td><td><code>/v1/chat/completions</code> and <code>/v1/responses</code></td></tr>
-          <tr><td><code>gemini</code></td><td><span class="badge ok">✅ Complete</span></td><td><code>generateContent</code> and <code>streamGenerateContent</code></td></tr>
-          <tr><td><code>anthropic</code></td><td><span class="badge ok">✅ Complete</span></td><td><code>/v1/messages</code>, and <code>/v1/models/{m}:rawPredict</code> as the opt-in Vertex surface</td></tr>
+          <tr><td><code>openai</code></td><td><span class="badge ok">✅ generation, streaming, models, files</span> · <span class="badge no">❌ stored responses</span></td><td><code>/v1/chat/completions</code> (<code>openai.chat</code>) and <code>/v1/responses</code> (<code>openai.responses</code>)</td></tr>
+          <tr><td><code>gemini</code></td><td><span class="badge ok">✅ <code>generateContent</code> complete</span> · <span class="badge warn">⚠️ Interactions with gaps</span></td><td><code>generateContent</code> / <code>streamGenerateContent</code> (<code>gemini.generate</code>), and the Interactions API as the opt-in <code>gemini.interactions</code> surface</td></tr>
+          <tr><td><code>anthropic</code></td><td><span class="badge ok">✅ generation, streaming, models, files</span> · <span class="badge no">❌ stored responses (the API has none)</span></td><td><code>/v1/messages</code> (<code>anthropic.messages</code>), and <code>/v1/models/{m}:rawPredict</code> as the opt-in <code>anthropic.vertex</code> surface</td></tr>
         </tbody>
       </table>
       <div class="callout">
@@ -189,18 +196,18 @@ console.<span class="tok-fn">log</span>(res.output_text);</code></pre>
       <h3>Endpoints</h3>
       <div class="table-scroll">
       <table>
-        <thead><tr><th>Transport</th><th>Dialect</th><th>Generation</th><th>Streaming</th><th>Models</th><th>Files</th></tr></thead>
+        <thead><tr><th>Transport</th><th>Dialect</th><th>Generation</th><th>Streaming</th><th>Models</th><th>Files</th><th>Tested against</th></tr></thead>
         <tbody>
-          <tr><td><code>OpenAITransport</code></td><td><code>openai</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td></tr>
-          <tr><td><code>AzureTransport</code></td><td><code>openai</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td></tr>
-          <tr><td><code>OpenAICompatibleTransport</code></td><td><code>openai</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge warn">⚠️</span></td><td><span class="badge warn">⚠️</span></td></tr>
-          <tr><td><code>GeminiTransport</code></td><td><code>gemini</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td></tr>
-          <tr><td><code>GeminiEnterpriseTransport</code></td><td><code>gemini</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge warn">⚠️ via Cloud Storage</span></td></tr>
-          <tr><td><code>AnthropicTransport</code></td><td><code>anthropic</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td></tr>
-          <tr><td><code>FoundryOpenAITransport</code></td><td><code>openai</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td></tr>
-          <tr><td><code>FoundryAnthropicTransport</code></td><td><code>anthropic</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge soon">❌ no Models API</span></td><td><span class="badge warn">⚠️ per hosting</span></td></tr>
-          <tr><td><code>VertexAnthropicTransport</code></td><td><code>anthropic</code>, on <code>anthropic.vertex</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge soon">❌ no Models API</span></td><td><span class="badge soon">❌ no Files API</span></td></tr>
-          <tr><td>Bedrock</td><td><code>anthropic</code></td><td colspan="4"><span class="badge soon">Not planned</span></td></tr>
+          <tr><td><code>OpenAITransport</code></td><td><code>openai</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td>llm-mock, and live (<code>responses.create</code>, <code>test.connection</code>)</td></tr>
+          <tr><td><code>AzureTransport</code></td><td><code>openai</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td>mocked <code>fetch</code> in the repo; live by the team</td></tr>
+          <tr><td><code>FoundryOpenAITransport</code></td><td><code>openai</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td>llm-mock (bearer); live suite self-skips without a resource</td></tr>
+          <tr><td><code>OpenAICompatibleTransport</code></td><td><code>openai</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge warn">⚠️</span></td><td><span class="badge warn">⚠️</span></td><td>llm-mock</td></tr>
+          <tr><td><code>GeminiTransport</code></td><td><code>gemini</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td>llm-mock, and live (<code>responses.create</code>, translated request)</td></tr>
+          <tr><td><code>GeminiEnterpriseTransport</code></td><td><code>gemini</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge warn">⚠️ via Cloud Storage</span></td><td>llm-mock, and live (token, models URL, streaming, files)</td></tr>
+          <tr><td><code>AnthropicTransport</code></td><td><code>anthropic</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td>llm-mock, and live (<code>responses.create</code>, streaming, translated request, models)</td></tr>
+          <tr><td><code>FoundryAnthropicTransport</code></td><td><code>anthropic</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge soon">❌ no Models API</span></td><td><span class="badge warn">⚠️ per hosting</span></td><td>llm-mock; live by the team</td></tr>
+          <tr><td><code>VertexAnthropicTransport</code></td><td><code>anthropic</code>, on <code>anthropic.vertex</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td><span class="badge soon">❌ no Models API</span></td><td><span class="badge soon">❌ no Files API</span></td><td><strong>mocked <code>fetch</code> only</strong> — never a live project</td></tr>
+          <tr><td>Bedrock</td><td><code>anthropic</code></td><td colspan="5"><span class="badge soon">Not planned</span></td></tr>
         </tbody>
       </table>
       </div>
@@ -212,6 +219,7 @@ console.<span class="tok-fn">log</span>(res.output_text);</code></pre>
         <tbody>
           <tr><td><code>responses.create</code></td><td><span class="badge ok">✅ Supported</span></td></tr>
           <tr><td><code>responses.stream</code></td><td><span class="badge ok">✅ Supported</span> — decoding and encoding, in both directions</td></tr>
+          <tr><td><code>responses.get</code> / <code>cancel</code> / <code>delete</code></td><td><span class="badge ok">✅ Gemini Interactions only</span> (<code>encodeOptions.surface: 'gemini.interactions'</code>) · <span class="badge no">❌</span> the <code>openai</code> dialect throws <code>server_error</code> · <span class="badge no">❌</span> <code>anthropic</code> throws <code>invalid_request</code> (nothing is stored)</td></tr>
           <tr><td><code>models.list</code> / <code>models.get</code></td><td><span class="badge ok">✅ Supported</span></td></tr>
           <tr><td><code>files.create</code> / <code>get</code> / <code>list</code> / <code>delete</code></td><td><span class="badge ok">✅ Supported</span></td></tr>
           <tr><td><code>test.connection</code></td><td><span class="badge ok">✅ Supported</span></td></tr>
@@ -228,7 +236,7 @@ console.<span class="tok-fn">log</span>(res.output_text);</code></pre>
         <tbody>
           <tr>
             <td><strong>File uploads are held in memory</strong></td>
-            <td><code>file</code> takes a <code>Uint8Array</code>; there is no streaming upload. Gemini's own limit for a single-chunk upload is around 20 MB.</td>
+            <td><code>file</code> takes a <code>Uint8Array</code>, or a string holding the contents themselves (not a path); there is no streaming upload. Gemini's own limit for a single-chunk upload is around 20 MB.</td>
           </tr>
           <tr>
             <td><strong>Model names are not translated</strong></td>
@@ -270,7 +278,7 @@ console.<span class="tok-fn">log</span>(res.output_text);</code></pre>
         plain objects where things are pure functions</strong> — dialects hold no credentials, touch no network
         and are deterministic, so there is nothing to instantiate.
       </div>
-      <p>The two documented exceptions, both transports that must read a body: Azure needs the deployment name from <code>body.model</code> for its URL, and Gemini's file upload is a two-step resumable exchange. <strong>A third would mean the contract should grow multi-step operations rather than collect exceptions.</strong> The corollary, written down for Claude on Vertex AI: if the JSON body changes, it is a surface of the dialect, not a transport.</p>
+      <p>The documented exceptions, all transports that must read a body: Azure needs the deployment name from <code>body.model</code> for its URL, Gemini's file upload is a two-step resumable exchange, and Gemini Enterprise's <code>files.*</code> are diverted to Cloud Storage, which takes the upload apart and synthesises the response. <strong>A fourth would mean the contract should grow multi-step operations rather than collect exceptions</strong> — see <a href="transports.html#exceptions">the exceptions</a>. The corollary, written down for Claude on Vertex AI: if the JSON body changes, it is a surface of the dialect, not a transport.</p>
     </section>
   </main>
 </div>

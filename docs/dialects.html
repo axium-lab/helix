@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Dialects — Helix</title>
-<meta name="description" content="The translators: four functions, two directions. Decoding and encoding wire formats, the proxy recipe, streaming translation and error shapes." />
+<meta name="description" content="The translators: seven methods, two directions. Decoding and encoding wire formats, the proxy recipe, streaming translation and error shapes." />
 <meta name="theme-color" content="#0b0e14" />
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%235b7cfa'/><text x='16' y='23' font-family='monospace' font-size='15' font-weight='700' fill='%23ffffff' text-anchor='middle'>Hx</text></svg>" />
 <link rel="stylesheet" href="styles.css" />
@@ -44,7 +44,7 @@
     <p class="toc-group">The contract</p>
     <ul>
       <li><a href="#registry">The registry</a></li>
-      <li><a href="#methods">Four functions</a></li>
+      <li><a href="#methods">Seven methods</a></li>
       <li><a href="#surfaces">Surfaces</a></li>
     </ul>
     <p class="toc-group">Recipes</p>
@@ -78,8 +78,8 @@ dialects.anthropic <span class="tok-com">// ✅ /v1/messages, and the Vertex sur
     </section>
 
     <section id="methods">
-      <h2>Four functions, two directions</h2>
-      <p class="section-sub"><strong><code>decode*</code> translates towards the common language, <code>encode*</code> away from it. <code>*Request</code> is what goes, <code>*Response</code> is what comes back.</strong> Plus two for streaming and one for failures.</p>
+      <h2>Seven methods, two directions</h2>
+      <p class="section-sub"><strong><code>decode*</code> translates towards the common language, <code>encode*</code> away from it. <code>*Request</code> is what goes, <code>*Response</code> is what comes back.</strong> Four for single payloads, two for streaming and one for failures — seven methods on a plain object, alongside <code>name</code> and <code>defaultSurface</code>.</p>
 <pre><code><span class="tok-key">interface</span> <span class="tok-type">Dialect</span> {
   <span class="tok-key">readonly</span> name: <span class="tok-type">DialectName</span>;
   <span class="tok-key">readonly</span> defaultSurface: <span class="tok-type">WireSurface</span>;
@@ -101,6 +101,9 @@ dialects.anthropic <span class="tok-com">// ✅ /v1/messages, and the Vertex sur
           <tr><td><code>encodeRequest</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td>The exact inverse: builds the HTTP request that provider understands — verb, path, query and body.</td></tr>
           <tr><td><code>decodeResponse</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td>Translates what the provider answered. Needs the original operation, because a response often cannot be interpreted without knowing what was asked.</td></tr>
           <tr><td><code>encodeResponse</code></td><td><span class="badge ok">✅</span></td><td><span class="dash">—</span></td><td>Writes an IR response in that provider's format. A proxy's last line.</td></tr>
+          <tr><td><code>decodeStream</code></td><td><span class="badge ok">✅</span></td><td><span class="badge ok">✅</span></td><td>Turns the provider's streamed bytes into <code>HelixEvent</code>s. Takes the operation for the same reasons as <code>decodeResponse</code>.</td></tr>
+          <tr><td><code>encodeStream</code></td><td><span class="badge ok">✅</span></td><td><span class="dash">—</span></td><td>Writes <code>HelixEvent</code>s back out as the streaming format of the surface the client used.</td></tr>
+          <tr><td><code>encodeError</code></td><td><span class="badge ok">✅</span></td><td><span class="dash">—</span></td><td>Writes a <code>HelixError</code> in this dialect's error envelope, so a client's <code>catch</code> keeps working.</td></tr>
         </tbody>
       </table>
       <div class="callout">
@@ -118,7 +121,7 @@ dialects.anthropic <span class="tok-com">// ✅ /v1/messages, and the Vertex sur
 
     <section id="surfaces">
       <h2>Surfaces</h2>
-      <p class="section-sub">A dialect is not always one wire format. OpenAI serves both <code>/v1/chat/completions</code> and <code>/v1/responses</code>, with different request <em>and</em> response shapes for the same operation.</p>
+      <p class="section-sub">A dialect is not always one wire format. OpenAI serves both <code>/v1/chat/completions</code> and <code>/v1/responses</code>, with different request <em>and</em> response shapes for the same operation. <code>decodeRequest</code> stamps one of these on every request it recognises.</p>
       <table>
         <thead><tr><th>Surface</th><th>Route</th></tr></thead>
         <tbody>
@@ -130,26 +133,52 @@ dialects.anthropic <span class="tok-com">// ✅ /v1/messages, and the Vertex sur
           <tr><td><code>anthropic.vertex</code></td><td><code>POST /v1/models/{model}:rawPredict</code> (<code>:streamRawPredict</code> when streaming) — the same request as Claude on Vertex AI takes it: model in the URL, <code>anthropic_version</code> in the body. Opt-in; the reply is the Messages reply</td></tr>
         </tbody>
       </table>
+      <p>Those six are the generation surfaces. The model and file routes are stamped with surfaces of their own, one pair per dialect:</p>
+      <table>
+        <thead><tr><th>Surface</th><th>Routes</th></tr></thead>
+        <tbody>
+          <tr><td><code>openai.models</code></td><td><code>GET /v1/models</code>, <code>GET /v1/models/{model}</code></td></tr>
+          <tr><td><code>openai.files</code></td><td><code>POST</code> / <code>GET /v1/files</code>, <code>GET</code> / <code>DELETE /v1/files/{id}</code></td></tr>
+          <tr><td><code>gemini.models</code></td><td><code>GET /v1beta/models</code>, <code>GET /v1beta/models/{model}</code></td></tr>
+          <tr><td><code>gemini.files</code></td><td><code>POST /upload/v1beta/files</code>, <code>GET /v1beta/files</code>, <code>GET</code> / <code>DELETE /v1beta/files/{id}</code></td></tr>
+          <tr><td><code>anthropic.models</code></td><td><code>GET /v1/models</code>, <code>GET /v1/models/{model}</code></td></tr>
+          <tr><td><code>anthropic.files</code></td><td><code>POST</code> / <code>GET /v1/files</code>, <code>GET</code> / <code>DELETE /v1/files/{id}</code></td></tr>
+        </tbody>
+      </table>
+      <p>The lifecycle routes — <code>GET</code> / <code>DELETE /v1beta/interactions/{id}</code> and <code>POST /v1beta/interactions/{id}/cancel</code> — are stamped <code>gemini.interactions</code>, like the create route they belong to.</p>
       <div class="callout">
         <strong>When a client comes in on <code>chat/completions</code>, it must be answered with a
         <code>chat.completion</code> object</strong> — not a <code>response</code> object — or its SDK will not
         recognise the reply. The IR deliberately does not record which shape produced it (that is the point of a
         pivot format), so the surface travels alongside it in <code>RequestSource</code>.
       </div>
-      <p>Note the asymmetry this resolves: translating OpenAI → Gemini, the Gemini dialect picks its <em>own</em> surface when encoding the outbound request and ignores <code>source</code> entirely. It only matters to whichever dialect writes the reply to the original client.</p>
+      <p><strong><code>source.surface</code> is read on both legs of a trip.</strong> <code>encodeResponse</code> and <code>encodeStream</code> read it to answer the client in the shape it used. But the upstream dialect's <code>decodeResponse</code> and <code>decodeStream</code> read it too, to pick which reply shape to expect: the Gemini dialect parses an Interactions reply only when <code>source.surface</code> is <code>gemini.interactions</code>, and a <code>generateContent</code> reply otherwise. With no options, the outbound surface is inferred from the source — a foreign source goes out on the dialect's default — so the inference and the decoder agree. Choose a different surface with <code>encodeOptions.surface</code> and they no longer do, which is why the <a href="#proxy">recipe</a> below re-stamps the operation before decoding.</p>
+      <p><code>EncodeOptions.surface</code> is a preference that each dialect reads only for its own values: Gemini honours <code>gemini.generate</code> and <code>gemini.interactions</code>, Anthropic honours <code>anthropic.messages</code> and <code>anthropic.vertex</code>, and OpenAI ignores the field and always infers — <code>/v1/responses</code> when the client came in on it, <code>chat/completions</code> otherwise. A surface belonging to another dialect is ignored rather than an error, so one set of options can be shared across a fan-out. Vertex and Messages share a reply shape, so only Gemini's choice changes what <code>decodeResponse</code> has to read.</p>
       <p><code>defaultSurface</code> exists for the SDK, which builds requests from scratch and so has no incoming surface to preserve — but <code>encodeRequest</code> still needs one to pick a route.</p>
     </section>
 
     <section id="proxy">
       <h2>Translating a request</h2>
-      <p class="section-sub">The whole proxy, in five lines. A client speaking OpenAI, a provider speaking Gemini.</p>
+      <p class="section-sub">The whole proxy, in a handful of lines. A client speaking OpenAI, a provider speaking Gemini — here on its Interactions surface.</p>
 <pre><code><span class="tok-key">import</span> { dialects } <span class="tok-key">from</span> <span class="tok-str">'@axium-lab/helix/dialects'</span>;
 
+<span class="tok-key">const</span> surface  = <span class="tok-str">'gemini.interactions'</span>;   <span class="tok-com">// or 'gemini.generate', the default</span>
+
 <span class="tok-key">const</span> decoded  = dialects.openai.<span class="tok-fn">decodeRequest</span>(wireIn);
-<span class="tok-key">const</span> { wire } = dialects.gemini.<span class="tok-fn">encodeRequest</span>(decoded);
+<span class="tok-key">const</span> { wire } = dialects.gemini.<span class="tok-fn">encodeRequest</span>(decoded, { surface });
 <span class="tok-key">const</span> upstream = <span class="tok-key">await</span> transport.<span class="tok-fn">send</span>(wire);
-<span class="tok-key">const</span> ir       = dialects.gemini.<span class="tok-fn">decodeResponse</span>(upstream, decoded);
+<span class="tok-key">const</span> asSent   = { ...decoded, source: { dialect: <span class="tok-str">'gemini'</span>, surface } };
+<span class="tok-key">const</span> ir       = dialects.gemini.<span class="tok-fn">decodeResponse</span>(upstream, asSent);
 <span class="tok-key">const</span> wireBack = dialects.openai.<span class="tok-fn">encodeResponse</span>(ir, decoded);</code></pre>
+      <div class="callout warn">
+        <strong>Two operations, one per leg.</strong> <code>decoded</code> says where the client came from, and
+        only the client-facing <code>encode*</code> calls should see it. <code>asSent</code> says what was sent
+        upstream, and is what the upstream dialect's <code>decodeResponse</code> and <code>decodeStream</code>
+        need: they choose a decoder from <code>source.surface</code>, so handing them <code>decoded</code> after
+        encoding for Interactions would parse an Interactions reply as <code>generateContent</code>. Without
+        <code>encodeOptions.surface</code> the step is harmless but unnecessary. The SDK does the same thing for
+        you: it stamps <code>encodeOptions.surface</code> onto the operation's source before encoding.
+      </div>
       <p>Mounted on an HTTP route, with warnings and failures handled:</p>
 <pre><code>app.<span class="tok-fn">post</span>(<span class="tok-str">'/v1/*'</span>, <span class="tok-key">async</span> (req, res) =&gt; {
   <span class="tok-key">let</span> decoded;
@@ -162,10 +191,11 @@ dialects.anthropic <span class="tok-com">// ✅ /v1/messages, and the Vertex sur
       body: req.body,
     });
 
-    <span class="tok-key">const</span> { wire, warnings } = dialects.gemini.<span class="tok-fn">encodeRequest</span>(decoded);
+    <span class="tok-key">const</span> { wire, warnings } = dialects.gemini.<span class="tok-fn">encodeRequest</span>(decoded, { surface });
     <span class="tok-key">if</span> (warnings.length &gt; <span class="tok-num">0</span>) logger.<span class="tok-fn">warn</span>({ warnings });
 
-    <span class="tok-key">const</span> ir  = dialects.gemini.<span class="tok-fn">decodeResponse</span>(<span class="tok-key">await</span> transport.<span class="tok-fn">send</span>(wire), decoded);
+    <span class="tok-key">const</span> asSent = { ...decoded, source: { dialect: <span class="tok-str">'gemini'</span>, surface } };
+    <span class="tok-key">const</span> ir  = dialects.gemini.<span class="tok-fn">decodeResponse</span>(<span class="tok-key">await</span> transport.<span class="tok-fn">send</span>(wire), asSent);
     <span class="tok-key">const</span> out = dialects.openai.<span class="tok-fn">encodeResponse</span>(ir, decoded);
 
     res.<span class="tok-fn">status</span>(out.status).<span class="tok-fn">set</span>(out.headers).<span class="tok-fn">json</span>(out.body);
@@ -185,7 +215,7 @@ dialects.anthropic <span class="tok-com">// ✅ /v1/messages, and the Vertex sur
     <section id="stream">
       <h2>Translating a stream</h2>
       <p class="section-sub">The same journey with a different cargo: events flowing instead of one payload.</p>
-<pre><code><span class="tok-key">const</span> events   = dialects.gemini.<span class="tok-fn">decodeStream</span>(transport.<span class="tok-fn">sendStream</span>(wire), decoded);
+<pre><code><span class="tok-key">const</span> events   = dialects.gemini.<span class="tok-fn">decodeStream</span>(transport.<span class="tok-fn">sendStream</span>(wire), asSent);
 <span class="tok-key">const</span> outbound = dialects.openai.<span class="tok-fn">encodeStream</span>(events, decoded);   <span class="tok-com">// SSE bytes</span>
 
 <span class="tok-key">for await</span> (<span class="tok-key">const</span> chunk <span class="tok-key">of</span> outbound) res.<span class="tok-fn">write</span>(chunk);
@@ -212,6 +242,9 @@ res.<span class="tok-fn">status</span>(out.status).<span class="tok-fn">json</sp
       <p class="section-sub">What <code>decodeRequest</code> recognises from a path, and what <code>decodeResponse</code> labels its result with.</p>
 <pre><code><span class="tok-key">type</span> <span class="tok-type">DecodedOperation</span> =
   | { operation: <span class="tok-str">'responses.create'</span>; stream: <span class="tok-type">boolean</span>; request: <span class="tok-type">HelixRequest</span> }
+  | { operation: <span class="tok-str">'responses.get'</span>; responseId: <span class="tok-type">string</span> }
+  | { operation: <span class="tok-str">'responses.cancel'</span>; responseId: <span class="tok-type">string</span> }
+  | { operation: <span class="tok-str">'responses.delete'</span>; responseId: <span class="tok-type">string</span> }
   | { operation: <span class="tok-str">'models.list'</span> }
   | { operation: <span class="tok-str">'models.get'</span>; model: <span class="tok-type">string</span> }
   | { operation: <span class="tok-str">'files.create'</span>; file: <span class="tok-type">FilesCreateParams</span> }
@@ -220,6 +253,16 @@ res.<span class="tok-fn">status</span>(out.status).<span class="tok-fn">json</sp
   | { operation: <span class="tok-str">'files.list'</span> };
 
 <span class="tok-key">type</span> <span class="tok-type">DecodedRequest</span> = <span class="tok-type">DecodedOperation</span> &amp; { source: <span class="tok-type">RequestSource</span> };</code></pre>
+      <p><code>DecodedResponse</code> mirrors it arm for arm: <code>responses.get</code> and <code>responses.cancel</code> answer with a full <code>HelixResponse</code> — cancelling returns the resource in its cancelled state — and <code>responses.delete</code> with <code>{ id, deleted: true }</code>, like <code>files.delete</code>.</p>
+      <div class="callout">
+        <strong>The three lifecycle verbs only exist where a response is a stored resource.</strong> Today that is
+        Gemini's Interactions API: its routes decode to them, and <code>encodeRequest</code> builds them when the
+        target surface is <code>gemini.interactions</code> — pointed at <code>generateContent</code> it throws
+        <code>invalid_request</code>. The OpenAI dialect routes none of them, even though <code>/v1/responses</code>
+        serves all three: <code>decodeRequest</code> answers <code>not_found</code> and <code>encodeRequest</code>
+        throws <code>server_error</code>. The Anthropic dialect rejects them with <code>invalid_request</code>,
+        because the Messages API stores nothing.
+      </div>
       <p>When you <em>do</em> know what you asked for, narrow it — this is what the SDK does:</p>
 <pre><code><span class="tok-key">import</span> { expectOperation } <span class="tok-key">from</span> <span class="tok-str">'@axium-lab/helix/core'</span>;
 
@@ -264,7 +307,7 @@ res.<span class="tok-fn">status</span>(out.status).<span class="tok-fn">json</sp
 
     <section id="asymmetries">
       <h2>Known asymmetries</h2>
-      <p class="section-sub">Real divergences between OpenAI, Gemini and Anthropic, each captured in a test fixture. These are the reason the IR looks the way it does — not hypotheticals.</p>
+      <p class="section-sub">Real divergences between OpenAI, Gemini and Anthropic, each one pinned by a test. These are the reason the IR looks the way it does — not hypotheticals. The first eight rows are the eight asymmetries listed in <code>tests/fixtures/README.md</code>; the rest were found later and are covered by the core and dialect unit tests.</p>
       <table>
         <thead><tr><th>What differs</th><th>How the IR handles it</th></tr></thead>
         <tbody>
@@ -289,15 +332,23 @@ res.<span class="tok-fn">status</span>(out.status).<span class="tok-fn">json</sp
             <td>Normalised away — the IR has <code>assistant</code> only.</td>
           </tr>
           <tr>
-            <td><strong>Timestamps.</strong> Gemini sends none.</td>
-            <td><code>created_at</code> and <code>completed_at</code> are <code>number | null</code>. Nothing is invented to fill the gap.</td>
+            <td><strong>The system prompt.</strong> OpenAI sends <code>system</code> messages anywhere in the list; Gemini has a <code>systemInstruction</code> beside <code>contents</code>.</td>
+            <td><code>instructions</code> is a channel of its own. Only a leading run of <code>system</code> / <code>developer</code> messages is lifted into it; any later ones stay in place as messages.</td>
+          </tr>
+          <tr>
+            <td><strong>The model travels in a different layer.</strong> <code>body.model</code> on OpenAI, the URI path on <code>generateContent</code>.</td>
+            <td>Not an IR field problem but a contract one: <code>encodeRequest</code> returns a whole <code>WireRequest</code>, so each dialect chooses its own path and body.</td>
           </tr>
           <tr>
             <td><strong>Token accounting.</strong> <code>prompt_tokens</code> vs <code>promptTokenCount</code>.</td>
             <td>Normalised to <code>input_tokens</code> / <code>output_tokens</code> / <code>total_tokens</code>, all required and defaulting to <code>0</code> — providers omit fields rather than send zeros.</td>
           </tr>
           <tr>
-            <td><strong>Response schemas.</strong> OpenAI names them and has a <code>strict</code> flag; Gemini's are unnamed, have no <code>strict</code>, and split across <code>responseMimeType</code> + <code>responseSchema</code>. <em>Asymmetry 9 — found after the fixtures README, covered by the Gemini dialect tests.</em></td>
+            <td><strong>Timestamps.</strong> Gemini's <code>generateContent</code> sends none.</td>
+            <td><code>created_at</code> and <code>completed_at</code> are <code>number | null</code>. Nothing is invented to fill the gap.</td>
+          </tr>
+          <tr>
+            <td><strong>Response schemas.</strong> OpenAI names them and has a <code>strict</code> flag; Gemini's are unnamed, have no <code>strict</code>, and split across <code>responseMimeType</code> + <code>responseSchema</code>. <em>Asymmetry 9 — found after the fixtures README.</em></td>
             <td><code>HelixResponseFormat</code> keeps the OpenAI shape. Encoding to Gemini drops the name and <code>strict</code> with warnings; decoding from it supplies the placeholder name <code>response</code>. See <a href="sdk.html#structured">structured output</a>.</td>
           </tr>
           <tr>
@@ -325,8 +376,12 @@ res.<span class="tok-fn">status</span>(out.status).<span class="tok-fn">json</sp
             <td>The first is <code>context_window_exceeded</code>, which OpenAI and Gemini encode as their length cut-off. <code>pause_turn</code> decodes as <code>end_turn</code> with <code>status: "incomplete"</code>; the exact value stays in <code>metadata.raw</code>.</td>
           </tr>
           <tr>
-            <td><strong>Not carried from the Messages wire.</strong> Server and Anthropic-defined tools (<code>web_search_*</code>, <code>bash_*</code>, <code>code_execution_*</code>…), server tool result blocks, citations, per-block <code>cache_control</code>, and the <code>anthropic-beta</code> header of an inbound request.</td>
-            <td>All six are listed at the bottom of <code>src/dialects/anthropic/index.ts</code>. Unlike Gemini's native tools, the server tools do not survive a same-dialect round trip.</td>
+            <td><strong>Not carried from the Messages wire.</strong> Server and Anthropic-defined tools (<code>web_search_*</code>, <code>bash_*</code>, <code>code_execution_*</code>…), server tool result blocks and citations, per-block <code>cache_control</code>, and the <code>anthropic-beta</code> header of an inbound request.</td>
+            <td>Four of the six known gaps listed at the bottom of <code>src/dialects/anthropic/index.ts</code>; the other two are <code>pause_turn</code> (the row above) and a streamed thinking signature, which reaches <code>response.done</code> but none of the intermediate events. Unlike Gemini's native tools, the server tools do not survive a same-dialect round trip.</td>
+          </tr>
+          <tr>
+            <td><strong>Gemini's Interactions API is shaped differently again.</strong> The conversation is a flat list of steps rather than role-tagged contents; tool calls and their results are steps of their own, with real ids; reasoning is a <code>thought</code> step carrying the signature; and the interaction is a stored resource.</td>
+            <td>Decoding regroups steps into IR messages and a <code>thought</code> step becomes an input <code>reasoning</code> part, so asymmetry 1 does not apply on this surface. <code>store</code>, <code>background</code> and <code>previous_response_id</code> map straight across, and <code>responses.get</code> / <code>.cancel</code> / <code>.delete</code> reach the stored resource. A request naming an <code>agent</code> instead of a <code>model</code> is refused with <code>invalid_request</code> rather than run as a plain model call.</td>
           </tr>
         </tbody>
       </table>

@@ -48,7 +48,7 @@ with pre-1.0 conventions: minor bumps signal BREAKING changes; patch bumps are s
 
   Unit-tested with a mocked `fetch`, including both managed identity endpoints
   and their string-typed expiries; the mock tier runs Foundry with a static
-  bearer against llm-mock. **No live resource has answered.** The integration
+  bearer against llm-mock; there is no automated live run in the repo. The integration
   suite accepts `HELIX_FOUNDRY_ACCESS_TOKEN` or a service principal in place of
   the key.
 
@@ -58,23 +58,6 @@ with pre-1.0 conventions: minor bumps signal BREAKING changes; patch bumps are s
   unchanged and its tests did not move. The shared response reader accepts
   `expires_in` as a string and falls back to `expires_on`, which is what Azure's
   identity endpoints send.
-
-### Changed
-
-- **`FoundryOpenAITransport` mints Entra tokens for `https://ai.azure.com/.default`**
-  by default (0.4.1-beta.3), the Foundry audience `FoundryAnthropicTransport`
-  already used and the one Microsoft's v1 samples request on both the
-  `services.ai.azure.com` and the `openai.azure.com` host. Up to 0.4.1-beta.2
-  the default was `https://cognitiveservices.azure.com/.default`; pass it as
-  `scope` to keep the old audience. `AzureTransport` is unchanged. Keys are
-  unaffected.
-
-### Fixed
-
-- **`AzureTransport` now strips `authorization`, `x-api-key` and `api-key` from
-  the envelope** before adding its own credential, as `FoundryAnthropicTransport`
-  and `AnthropicTransport` already did. A proxied client's `Authorization` used
-  to travel on to the resource in key mode.
 
 - **`FoundryAnthropicTransport`** — Claude in Microsoft Foundry, the second of the
   four endpoints that speak the `anthropic` dialect (phase 2 of three). Not a line
@@ -88,12 +71,13 @@ with pre-1.0 conventions: minor bumps signal BREAKING changes; patch bumps are s
   and `files` from the new `hosting` option — `'azure'`, the default, has no Files
   API and a file operation is refused with `invalid_request` before any bytes
   leave; `'anthropic'` has one. `apiVersion` and `betas` work as on
-  `AnthropicTransport`; there is no `workspaceId`. Entra ID is still unsupported.
+  `AnthropicTransport`; there is no `workspaceId`. Entra ID came later in this
+  cycle, through `AzureAuth` (above).
 
   Verified against llm-mock's `/anthropic/v1` with `x-api-key` — generation,
-  streaming and the 401 shape. **Never run against a real Foundry resource**; the
-  integration suite exists and self-skips without `HELIX_FOUNDRY_API_KEY` and
-  `HELIX_FOUNDRY_RESOURCE`.
+  streaming and the 401 shape — and live by the team against a Foundry resource.
+  The integration suite self-skips without `HELIX_FOUNDRY_RESOURCE` and a
+  credential.
 
 - **The `anthropic.vertex` surface and `VertexAnthropicTransport`** — Claude on
   Vertex AI (Google's "Claude Models on Google Cloud, Google managed"), phase 3 of
@@ -119,6 +103,27 @@ with pre-1.0 conventions: minor bumps signal BREAKING changes; patch bumps are s
   **Unit-tested with mocked `fetch` only; never run against a real project.** The
   live suite reuses the Gemini Enterprise service account and runs when
   `HELIX_VERTEX_ANTHROPIC_MODEL` is set.
+
+### Changed
+
+- **`FoundryOpenAITransport` mints Entra tokens for `https://ai.azure.com/.default`**
+  by default (0.4.1-beta.3), the Foundry audience `FoundryAnthropicTransport`
+  already used and the one Microsoft's v1 samples request on both the
+  `services.ai.azure.com` and the `openai.azure.com` host. Up to 0.4.1-beta.2
+  the default was `https://cognitiveservices.azure.com/.default`; pass it as
+  `scope` to keep the old audience. `AzureTransport` is unchanged. Keys are
+  unaffected.
+
+- **Docs brought in line with the code**: the README, and the `docs/` site
+  (version, nine transports, `FoundryOpenAITransport`, stored-response
+  operations, `HelixRequest` fields, the export list, the mapping table).
+
+### Fixed
+
+- **`AzureTransport` now strips `authorization`, `x-api-key` and `api-key` from
+  the envelope** before adding its own credential, as `FoundryAnthropicTransport`
+  and `AnthropicTransport` already did. A proxied client's `Authorization` used
+  to travel on to the resource in key mode.
 
 ## [0.4.0] — 2026-11-03
 

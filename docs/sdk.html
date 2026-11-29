@@ -78,7 +78,7 @@
         <tbody>
           <tr><td><code>transport</code></td><td><code>Transport</code></td><td><strong>Required.</strong> Where requests go and how to authenticate.</td></tr>
           <tr><td><code>dialect</code></td><td><code>Dialect</code></td><td>Resolved from <code>transport.dialect</code> when omitted, which is the normal case. Pass one explicitly only to use a dialect that is not in the built-in registry.</td></tr>
-          <tr><td><code>encodeOptions</code></td><td><code>EncodeOptions</code></td><td>Policy for parameters the target cannot express. Defaults to warning.</td></tr>
+          <tr><td><code>encodeOptions</code></td><td><code>EncodeOptions</code></td><td><code>onUnsupported</code> — policy for parameters the target cannot express, <code>'warn'</code> by default. <code>surface</code> — which of the dialect's surfaces to emit on, e.g. <code>'gemini.interactions'</code> or <code>'anthropic.vertex'</code>; read by the <code>gemini</code> and <code>anthropic</code> dialects, ignored by <code>openai</code>, which infers its surface from the source.</td></tr>
           <tr><td><code>onWarning</code></td><td><code>(w: HelixWarning[]) =&gt; void</code></td><td>Called when encoding drops or alters something.</td></tr>
         </tbody>
       </table>
@@ -113,6 +113,7 @@
           <tr><td><code>files</code></td><td>Has a files API — directly or emulated.</td></tr>
           <tr><td><code>models</code></td><td>Can enumerate models. Azure can, but through a different endpoint.</td></tr>
           <tr><td><code>tools</code></td><td>Accepts tool/function definitions.</td></tr>
+          <tr><td><code>responseState</code></td><td>Keeps responses as fetchable resources, so <code>responses.get</code> / <code>.cancel</code> / <code>.delete</code> work and <code>store</code> / <code>background</code> / <code>previous_response_id</code> mean something. True when the endpoint serves <strong>at least one</strong> surface that stores — Google AI Studio qualifies through Interactions even though <code>generateContent</code> answers and forgets.</td></tr>
         </tbody>
       </table>
       <div class="callout">
@@ -124,12 +125,15 @@
 
     <section id="responses">
       <h2><code>helix.responses</code></h2>
-      <p class="section-sub">Generating text. <code>create</code> is the call for 90 % of cases; <code>stream</code> is the same request with the pieces delivered as they arrive.</p>
+      <p class="section-sub">Generating text. <code>create</code> is the call for 90 % of cases; <code>stream</code> is the same request with the pieces delivered as they arrive. <code>get</code>, <code>cancel</code> and <code>delete</code> act on a response the provider stored.</p>
       <table>
         <thead><tr><th>Method</th><th>Returns</th><th>Notes</th></tr></thead>
         <tbody>
           <tr><td><code>create(params)</code></td><td><code>Promise&lt;HelixResponse&gt;</code></td><td>Sends and waits for the complete response.</td></tr>
-          <tr><td><code>stream(params)</code></td><td><code>AsyncIterable&lt;HelixEvent&gt;</code></td><td><strong>Not async.</strong> Returns an iterable immediately; the request goes out on iteration.</td></tr>
+          <tr><td><code>stream(params)</code></td><td><code>AsyncIterable&lt;HelixEvent&gt;</code></td><td><strong>Not async.</strong> Encodes the request on the spot — warnings fire, and an encoding failure throws synchronously from the call — then returns an iterable; the request goes out on iteration. See <a href="#stream-errors">errors while streaming</a>.</td></tr>
+          <tr><td><code>get(id)</code></td><td><code>Promise&lt;HelixResponse&gt;</code></td><td>Fetches a stored response.</td></tr>
+          <tr><td><code>cancel(id)</code></td><td><code>Promise&lt;HelixResponse&gt;</code></td><td>Stops a <code>background</code> response still running; resolves to the resource in its cancelled state, not an acknowledgement.</td></tr>
+          <tr><td><code>delete(id)</code></td><td><code>Promise&lt;{ id, deleted: true }&gt;</code></td><td>Deletes a stored response.</td></tr>
         </tbody>
       </table>
       <p>A full request, with tools:</p>
@@ -195,6 +199,37 @@ res.metadata.raw       <span class="tok-com">// the untouched provider payload</
         out into <code>role: "tool"</code> messages when encoding.
       </div>
 
+      <h3 id="stored">Stored responses</h3>
+      <p>
+        <code>get</code>, <code>cancel</code> and <code>delete</code> only mean something where the endpoint stores
+        responses — check <code>helix.capabilities.responseState</code> first. Today that is Gemini's
+        <strong>Interactions API</strong>, which is opt-in so existing callers keep the behaviour they have:
+      </p>
+<pre><code><span class="tok-key">const</span> helix = <span class="tok-key">new</span> <span class="tok-fn">Helix</span>({
+  transport: <span class="tok-key">new</span> <span class="tok-fn">GeminiTransport</span>({ apiKey }),
+  encodeOptions: { surface: <span class="tok-str">'gemini.interactions'</span> },
+});
+
+<span class="tok-key">const</span> res = <span class="tok-key">await</span> helix.responses.<span class="tok-fn">create</span>({ ...params, store: <span class="tok-key">true</span>, background: <span class="tok-key">true</span> });
+<span class="tok-key">await</span> helix.responses.<span class="tok-fn">get</span>(res.id);
+<span class="tok-key">await</span> helix.responses.<span class="tok-fn">cancel</span>(res.id);
+<span class="tok-key">await</span> helix.responses.<span class="tok-fn">delete</span>(res.id);   <span class="tok-com">// { id, deleted: true }</span></code></pre>
+      <table>
+        <thead><tr><th>Where</th><th><code>get</code> / <code>cancel</code> / <code>delete</code></th></tr></thead>
+        <tbody>
+          <tr><td>Gemini, <code>surface: 'gemini.interactions'</code></td><td><span class="badge ok">✅</span> the interaction is the stored resource</td></tr>
+          <tr><td>Gemini, <code>generateContent</code> (the default)</td><td><span class="badge no">❌</span> <code>invalid_request</code>, naming the setting to change, before any URL is built</td></tr>
+          <tr><td><code>openai</code> dialect</td><td><span class="badge no">❌</span> throws <code>server_error</code> — not implemented yet, even though <code>/v1/responses</code> serves all three. <code>OpenAITransport</code> and <code>AzureTransport</code> still report <code>responseState: true</code>: the capability describes the endpoint, and the dialect has not caught up with it</td></tr>
+          <tr><td><code>anthropic</code> dialect</td><td><span class="badge no">❌</span> throws <code>invalid_request</code> — the Messages API stores nothing</td></tr>
+        </tbody>
+      </table>
+      <div class="callout">
+        <strong>Interactions exposes no sampling controls.</strong> <code>temperature</code>, <code>top_p</code>,
+        <code>top_k</code>, <code>n</code> and the penalties do not exist on that surface; each one warns when dropped.
+        <code>reasoning.effort</code> maps directly onto <code>thinking_level</code>, and multi-turn tool use needs the
+        whole assistant turn replayed, reasoning included — the signature it carries is validated server-side.
+      </div>
+
       <h3 id="structured">Structured output</h3>
       <p>
         Asking for JSON is one field, <code>text.format</code>, in three shapes. Each provider spells the same
@@ -230,7 +265,8 @@ res.metadata.raw       <span class="tok-com">// the untouched provider payload</
           <tr><td>OpenAI <code>/v1/chat/completions</code></td><td><code>response_format</code></td><td><code>{ type: 'json_schema', json_schema: { name, schema, strict } }</code></td></tr>
           <tr><td>OpenAI <code>/v1/responses</code></td><td><code>text.format</code></td><td>the same fields, one level flatter — no <code>json_schema</code> wrapper</td></tr>
           <tr><td>Gemini <code>generateContent</code></td><td><code>generationConfig</code></td><td><code>responseMimeType: 'application/json'</code> <em>plus</em> <code>responseSchema</code> — two fields, one concept</td></tr>
-          <tr><td>Gemini Interactions</td><td><code>response_format</code></td><td><code>{ type: 'json', schema }</code></td></tr>
+          <tr><td>Gemini Interactions</td><td><code>response_format</code></td><td><code>{ type: 'text', mime_type: 'application/json', schema }</code></td></tr>
+          <tr><td>Anthropic <code>/v1/messages</code></td><td><code>output_config.format</code></td><td><code>{ type: 'json_schema', schema }</code> — no name on this wire; decoding takes the schema's <code>title</code>, else <code>'response'</code></td></tr>
         </tbody>
       </table>
       <div class="callout">
@@ -241,11 +277,11 @@ res.metadata.raw       <span class="tok-com">// the untouched provider payload</
         dropped on both Gemini surfaces (<code>unsupported_param</code>).
       </div>
       <div class="callout">
-        <strong>Gemini Interactions has no schema-less JSON mode.</strong> Its <code>response_format</code> is
-        schema-driven and the old <code>response_mime_type</code> is deprecated there, so a
-        <code>json_object</code> request is dropped with a warning rather than silently downgraded. Send a
-        <code>json_schema</code> instead. On <code>generateContent</code> it maps cleanly to
-        <code>responseMimeType: 'application/json'</code>.
+        <strong>Anthropic has no schema-less JSON mode.</strong> A <code>json_object</code> request is dropped with an
+        <code>unsupported_param</code> warning rather than silently downgraded — send a <code>json_schema</code>
+        instead. Both Gemini surfaces express it: <code>responseMimeType: 'application/json'</code> on
+        <code>generateContent</code>, and <code>{ type: 'text', mime_type: 'application/json' }</code> with no schema
+        on Interactions.
       </div>
       <p>
         Both Gemini surfaces send the schema through the same sanitiser as tool <code>parameters</code>: Gemini
@@ -285,8 +321,27 @@ res.metadata.raw       <span class="tok-com">// the untouched provider payload</
         </tbody>
       </table>
       <div class="callout">
-        <strong>A mid-stream failure is an <code>error</code> event, not a thrown exception.</strong> The consumer
-        may already have rendered half an answer, and throwing would discard that context.
+        <strong>An error the provider reports mid-stream is an <code>error</code> event, not a thrown exception.</strong>
+        The consumer may already have rendered half an answer, and throwing would discard that context. Failures of
+        the HTTP exchange itself are different — see below.
+      </div>
+      <h3 id="stream-errors">Errors while streaming</h3>
+      <p>
+        <code>stream()</code> does not go through <code>guard</code>, so it fails in three distinct places rather than
+        in one rejected promise:
+      </p>
+      <table>
+        <thead><tr><th>When</th><th>What happens</th></tr></thead>
+        <tbody>
+          <tr><td>Calling <code>stream(params)</code></td><td>The request is encoded eagerly. With <code>onUnsupported: 'throw'</code>, an unsupported parameter throws a <code>HelixError</code> (<code>invalid_request</code>) <strong>synchronously, from the call itself</strong>, before any iteration — so the <code>try</code> must wrap the call, not only the loop. <code>onWarning</code> fires here too.</td></tr>
+          <tr><td>The first <code>next()</code></td><td>The transport authenticates and opens the connection. A connection failure or a timeout to first byte throws <code>connection_error</code> / <code>timeout</code>; an error status throws as described in <a href="#errors">error handling</a>.</td></tr>
+          <tr><td>Mid-stream</td><td>An in-band provider error arrives as an <code>error</code> event. A dropped connection throws <code>connection_error</code> from the loop.</td></tr>
+        </tbody>
+      </table>
+      <div class="callout warn">
+        Transport and dialect failures are already <code>HelixError</code>s. Anything else thrown while iterating —
+        a bug, an auth callback of your own — reaches the loop <strong>as it was thrown</strong>, without the
+        <code>unknown</code> wrapping that <code>guard</code> applies to every other call.
       </div>
       <div class="callout warn">
         <strong><code>tool_arguments</code> fragments are not valid JSON on their own</strong> — concatenate before
@@ -338,16 +393,17 @@ res.metadata.raw       <span class="tok-com">// the untouched provider payload</
       <table>
         <thead><tr><th>Param</th><th>Type</th><th>Honoured by</th></tr></thead>
         <tbody>
-          <tr><td><code>file</code></td><td><code>Uint8Array | string</code></td><td>All. Bytes plus a name, not a browser <code>File</code> — this package targets Node, where callers usually have a buffer and a path.</td></tr>
+          <tr><td><code>file</code></td><td><code>Uint8Array | string</code></td><td>All. Bytes plus a name, not a browser <code>File</code> — this package targets Node, where callers usually have a buffer and a path. A string is the contents themselves, not a path.</td></tr>
           <tr><td><code>filename</code></td><td><code>string</code></td><td>All. <strong>Required.</strong></td></tr>
           <tr><td><code>mime_type</code></td><td><code>string</code></td><td>Required by Gemini for inline data; OpenAI infers it.</td></tr>
-          <tr><td><code>purpose</code></td><td><code>HelixFilePurpose</code></td><td>OpenAI and Azure. Accepted and silently ignored by Gemini.</td></tr>
-          <tr><td><code>expires_after</code></td><td><code>{ seconds: number }</code></td><td>OpenAI only. Gemini's retention is fixed at 48 h.</td></tr>
+          <tr><td><code>purpose</code></td><td><code>HelixFilePurpose</code></td><td>OpenAI and Azure. Dropped with an <code>unsupported_param</code> warning by Gemini and Anthropic, which have no notion of it.</td></tr>
+          <tr><td><code>expires_after</code></td><td><code>{ seconds: number }</code></td><td>OpenAI and Azure; Anthropic sends it as <code>expires_in_seconds</code>. Gemini's retention is fixed at 48 h, so it is dropped there with a warning.</td></tr>
         </tbody>
       </table>
       <div class="callout">
         <strong><code>id</code> is opaque and code must never parse it.</strong> It is <code>file-…</code> on OpenAI,
-        <code>files/…</code> on Gemini, <code>gs://bucket/object</code> on Gemini Enterprise — the shape depends on the endpoint.
+        <code>file_…</code> on Anthropic, <code>files/…</code> on Gemini, <code>gs://bucket/object</code> on Gemini
+        Enterprise — the shape depends on the endpoint.
       </div>
       <div class="callout warn">
         <strong><code>status</code> is real, not defensive.</strong> Gemini processes uploads asynchronously and a
@@ -381,7 +437,7 @@ one.owned_by         <span class="tok-com">// string | undefined</span></code></
 
     <section id="errors">
       <h2>Error handling</h2>
-      <p class="section-sub">Every failure from every provider ends up as one <code>HelixError</code>. That normalisation is the single point <code>Helix.guard</code> exists for — a consumer's <code>catch</code> only ever has one shape to handle.</p>
+      <p class="section-sub">Every failure from every provider ends up as one <code>HelixError</code>. That normalisation is what <code>Helix.guard</code> exists for — a consumer's <code>catch</code> only ever has one shape to handle. <code>stream()</code> is the exception: it is not guarded, see <a href="#stream-errors">errors while streaming</a>.</p>
 <pre><code><span class="tok-key">import</span> { isHelixError } <span class="tok-key">from</span> <span class="tok-str">'@axium-lab/helix'</span>;
 
 <span class="tok-key">try</span> {
@@ -424,6 +480,14 @@ one.owned_by         <span class="tok-com">// string | undefined</span></code></
         the truth only in <code>details[].reason</code>; Helix still reports <code>auth_error</code>, keeping
         <code>httpStatus: 400</code>.
       </div>
+      <div class="callout warn">
+        <strong>Streaming does not classify by status yet.</strong> When a <code>stream()</code> connection opens with
+        an error status, the transport throws before the dialect sees the body, with a coarse category:
+        <code>server_error</code> for <code>&gt;= 500</code> and <code>invalid_request</code> for everything else. So a
+        401 or a 429 on <code>stream()</code> currently comes out as <code>invalid_request</code>,
+        <code>retryable: false</code> — <code>httpStatus</code> keeps the real status and <code>meta.body</code> the
+        provider's error document, so branch on those. <code>create</code> classifies the same response correctly.
+      </div>
       <div class="callout">
         <code>isHelixError</code> checks a <code>Symbol.for</code> brand rather than using <code>instanceof</code>, so it
         still works when a consumer ends up with two copies of the package.
@@ -446,7 +510,7 @@ one.owned_by         <span class="tok-com">// string | undefined</span></code></
           <tr><td><code>unsupported_param</code></td><td><code>top_k</code> going to OpenAI; <code>parallel_tool_calls</code> going to Gemini; <code>expires_after</code> going to Gemini Files</td></tr>
           <tr><td><code>unsupported_content</code></td><td>a content part the target dialect cannot express</td></tr>
           <tr><td><code>lossy_conversion</code></td><td>JSON Schema keys Gemini rejects — including <code>additionalProperties</code>, which OpenAI's own structured-output documentation recommends</td></tr>
-          <tr><td><code>dropped_passthrough</code></td><td>provider extras carried in <code>passthrough</code> that the target does not accept</td></tr>
+          <tr><td><code>dropped_passthrough</code></td><td><strong>Reserved — not currently emitted.</strong> Part of <code>HelixWarningCode</code> for provider extras carried in <code>passthrough</code> that the target does not accept, but no built-in dialect emits it today</td></tr>
         </tbody>
       </table>
       <div class="callout">
@@ -458,7 +522,7 @@ one.owned_by         <span class="tok-com">// string | undefined</span></code></
 
     <section id="extending">
       <h2>Extending <code>Helix</code></h2>
-      <p class="section-sub"><code>guard</code> is <code>protected</code> on purpose: the single point where anything thrown becomes a <code>HelixError</code>, so a subclass can wrap every call at once.</p>
+      <p class="section-sub"><code>guard</code> is <code>protected</code> on purpose: the single point where anything thrown becomes a <code>HelixError</code>, so a subclass can wrap every call at once — every call except <code>responses.stream</code>, which returns an iterable rather than a promise and does not pass through it.</p>
 <pre><code><span class="tok-key">class</span> <span class="tok-type">AxiumHelix</span> <span class="tok-key">extends</span> <span class="tok-type">Helix</span> {
   <span class="tok-key">protected override async</span> guard&lt;T&gt;(fn: () =&gt; <span class="tok-type">Promise</span>&lt;T&gt;): <span class="tok-type">Promise</span>&lt;T&gt; {
     <span class="tok-com">// telemetry, caching, retries…</span>

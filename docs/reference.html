@@ -55,6 +55,7 @@
     </ul>
     <p class="toc-group">Other</p>
     <ul>
+      <li><a href="#operations">Operations and surfaces</a></li>
       <li><a href="#error">HelixError</a></li>
       <li><a href="#exports">All exports</a></li>
       <li><a href="#dev">Developing Helix</a></li>
@@ -82,7 +83,15 @@
   presence_penalty?: <span class="tok-type">number</span>;
   frequency_penalty?: <span class="tok-type">number</span>;
   text?: { format?: <span class="tok-type">HelixResponseFormat</span> };
-  reasoning?: { effort?: <span class="tok-str">'minimal'</span> | <span class="tok-str">'low'</span> | <span class="tok-str">'medium'</span> | <span class="tok-str">'high'</span> | <span class="tok-str">'xhigh'</span> | <span class="tok-str">'max'</span>; max_tokens?: <span class="tok-type">number</span> };
+  reasoning?: {
+    effort?: <span class="tok-str">'minimal'</span> | <span class="tok-str">'low'</span> | <span class="tok-str">'medium'</span> | <span class="tok-str">'high'</span> | <span class="tok-str">'xhigh'</span> | <span class="tok-str">'max'</span>;
+    max_tokens?: <span class="tok-type">number</span>;
+    summary?: <span class="tok-str">'auto'</span> | <span class="tok-str">'none'</span>;          <span class="tok-com">// Gemini's thinking_summaries</span>
+  };
+  <span class="tok-com">/** Only meaningful on a surface that stores responses — see responseState. */</span>
+  store?: <span class="tok-type">boolean</span>;
+  background?: <span class="tok-type">boolean</span>;
+  previous_response_id?: <span class="tok-type">string</span>;           <span class="tok-com">// Gemini's previous_interaction_id</span>
   user?: <span class="tok-type">string</span>;
   <span class="tok-com">/** Whatever the source dialect did not recognise, kept verbatim. */</span>
   passthrough?: <span class="tok-type">Record</span>&lt;<span class="tok-type">string</span>, <span class="tok-type">unknown</span>&gt;;
@@ -92,10 +101,15 @@
         <tbody>
           <tr><td><code>HelixRole</code></td><td><code>'user'</code> · <code>'assistant'</code> · <code>'system'</code> · <code>'developer'</code> — <strong>no <code>tool</code> role</strong>: a tool result is a content part here</td></tr>
           <tr><td><code>HelixTool</code></td><td><code>{ type: 'function'; name; description?; parameters?; strict? }</code></td></tr>
-          <tr><td><code>HelixToolChoice</code></td><td><code>'auto'</code> · <code>'none'</code> · <code>'required'</code> · <code>{ name }</code></td></tr>
+          <tr><td><code>HelixToolChoice</code></td><td><code>'auto'</code> · <code>'none'</code> · <code>'required'</code> · <code>{ type: 'function'; name }</code></td></tr>
           <tr><td><code>HelixResponseFormat</code></td><td><code>{ type: 'text' }</code> · <code>{ type: 'json_object' }</code> · <code>{ type: 'json_schema'; name; schema; strict? }</code> — Gemini has no name and no <code>strict</code> (<strong>asymmetry 9</strong>); see <a href="sdk.html#structured">structured output</a></td></tr>
         </tbody>
       </table>
+      <div class="callout">
+        <code>store</code>, <code>background</code> and <code>previous_response_id</code> only mean something where
+        the endpoint keeps responses — Gemini's Interactions API today. A dialect encoding to a stateless surface
+        warns rather than dropping them silently. See <a href="sdk.html#stored">stored responses</a>.
+      </div>
       <div class="callout">
         <code>passthrough</code> is what keeps translation honest for parameters no dialect models. It exists on the
         request only — <strong><code>HelixResponse</code> has no <code>passthrough</code></strong>, so provider
@@ -106,18 +120,19 @@
     <section id="content">
       <h2>Content parts</h2>
       <p class="section-sub">Shared between input and output, so replaying a turn is a move rather than a conversion.</p>
-<pre><code><span class="tok-key">type</span> <span class="tok-type">InputContentPart</span>  = <span class="tok-type">InputText</span> | <span class="tok-type">InputFile</span> | <span class="tok-type">InputToolCall</span> | <span class="tok-type">InputToolResult</span>;
+<pre><code><span class="tok-key">type</span> <span class="tok-type">InputContentPart</span>  = <span class="tok-type">InputText</span> | <span class="tok-type">InputFile</span> | <span class="tok-type">InputToolCall</span> | <span class="tok-type">InputToolResult</span> | <span class="tok-type">InputReasoning</span>;
 <span class="tok-key">type</span> <span class="tok-type">OutputContentPart</span> = <span class="tok-type">OutputText</span> | <span class="tok-type">OutputRefusal</span> | <span class="tok-type">OutputToolCall</span> | <span class="tok-type">OutputReasoning</span>;</code></pre>
       <table>
         <thead><tr><th>Part</th><th>Shape</th></tr></thead>
         <tbody>
           <tr><td><code>InputText</code></td><td><code>{ type: 'input_text'; text }</code></td></tr>
           <tr><td><code>InputFile</code></td><td><code>{ type: 'input_file'; file_id?; file_data?; mime_type?; filename? }</code></td></tr>
-          <tr><td><code>InputToolCall</code></td><td><code>{ type: 'tool_call'; id; name; arguments; raw_arguments? }</code></td></tr>
+          <tr><td><code>InputToolCall</code></td><td><code>{ type: 'tool_call'; id; name; arguments; raw_arguments?; signature? }</code></td></tr>
           <tr><td><code>InputToolResult</code></td><td><code>{ type: 'tool_result'; tool_call_id; name?; content; is_error? }</code></td></tr>
+          <tr><td><code>InputReasoning</code></td><td><code>{ type: 'reasoning'; text?; signature? }</code> — reasoning from an earlier turn, replayed as context</td></tr>
           <tr><td><code>OutputText</code></td><td><code>{ type: 'output_text'; text }</code></td></tr>
           <tr><td><code>OutputRefusal</code></td><td><code>{ type: 'refusal'; refusal }</code></td></tr>
-          <tr><td><code>OutputToolCall</code></td><td><code>{ type: 'tool_call'; id; name; arguments; raw_arguments? }</code> — field-for-field identical to the input form</td></tr>
+          <tr><td><code>OutputToolCall</code></td><td><code>{ type: 'tool_call'; id; name; arguments; raw_arguments?; signature? }</code> — field-for-field identical to the input form</td></tr>
           <tr><td><code>OutputReasoning</code></td><td><code>{ type: 'reasoning'; text?; signature? }</code></td></tr>
         </tbody>
       </table>
@@ -129,6 +144,12 @@
       <div class="callout">
         <code>OutputReasoning.text</code> is optional because <strong>some providers bill for reasoning without
         revealing it</strong>. <code>signature</code> is an opaque token some require to be echoed back on the next turn.
+      </div>
+      <div class="callout warn">
+        <strong>Replaying a tool call without its signature is rejected.</strong> On <code>generateContent</code>
+        Gemini puts <code>thoughtSignature</code> beside the <code>functionCall</code>, so it lives on the tool call;
+        on Interactions it rides on a <code>thought</code> step and comes back as <code>InputReasoning</code>. Either
+        way a second turn without it is a 400. Replay the whole assistant turn, and never synthesise one.
       </div>
     </section>
 
@@ -191,6 +212,8 @@
   <span class="tok-fn">push</span>(event: <span class="tok-type">HelixEvent</span>): <span class="tok-type">void</span>;
   <span class="tok-com">/** Callable mid-stream, for progressive rendering. Does not consume buffers. */</span>
   <span class="tok-fn">build</span>(): <span class="tok-type">HelixResponse</span>;
+  <span class="tok-com">/** Attaches the raw provider payload, when a dialect has one worth keeping. */</span>
+  <span class="tok-fn">setRaw</span>(raw: <span class="tok-type">unknown</span>): <span class="tok-type">void</span>;
   <span class="tok-key">get</span> done(): <span class="tok-type">boolean</span>;
 }
 
@@ -206,7 +229,7 @@
     <section id="files">
       <h2><code>FileObject</code></h2>
 <pre><code><span class="tok-key">interface</span> <span class="tok-type">FileObject</span> {
-  <span class="tok-com">/** Opaque. `file-…` on OpenAI, `files/…` on Gemini, `gs://…` on Gemini Enterprise. */</span>
+  <span class="tok-com">/** Opaque. `file-…` on OpenAI, `file_…` on Anthropic, `files/…` on Gemini, `gs://…` on Gemini Enterprise. */</span>
   id: <span class="tok-type">string</span>;
   object: <span class="tok-str">'file'</span>;
   bytes: <span class="tok-type">number</span>;
@@ -224,9 +247,12 @@
       <table>
         <thead><tr><th>Provider</th><th>Files API</th><th>Retention</th></tr></thead>
         <tbody>
-          <tr><td>OpenAI / Azure</td><td><span class="badge ok">✅ real</span></td><td><code>purpose</code> and <code>expires_after</code> honoured</td></tr>
-          <tr><td>Gemini</td><td><span class="badge ok">✅ real</span></td><td><strong>fixed 48 h</strong>; <code>purpose</code> and <code>expires_after</code> accepted and ignored</td></tr>
-          <tr><td>Gemini Enterprise</td><td><span class="badge no">❌ none</span></td><td>backed by Google Cloud Storage; a bucket must be configured</td></tr>
+          <tr><td>OpenAI / Azure / Foundry <code>/openai/v1</code></td><td><span class="badge ok">✅ real</span></td><td><code>purpose</code> and <code>expires_after</code> honoured</td></tr>
+          <tr><td>Anthropic</td><td><span class="badge ok">✅ real</span></td><td><code>expires_after</code> sent as <code>expires_in_seconds</code>; <code>purpose</code> dropped with a warning</td></tr>
+          <tr><td>Claude in Microsoft Foundry</td><td><span class="badge warn">⚠️ per <code>hosting</code></span></td><td>the Anthropic Files API on <code>hosting: 'anthropic'</code>; none on <code>'azure'</code>, the default, where <code>capabilities.files</code> is <code>false</code> and file routes are refused before any bytes leave</td></tr>
+          <tr><td>Claude on Vertex AI</td><td><span class="badge no">❌ none</span></td><td><code>capabilities.files</code> is <code>false</code>; send the file inline as a base64 input part</td></tr>
+          <tr><td>Gemini</td><td><span class="badge ok">✅ real</span></td><td><strong>fixed 48 h</strong>; <code>purpose</code> and <code>expires_after</code> dropped with a warning</td></tr>
+          <tr><td>Gemini Enterprise</td><td><span class="badge warn">⚠️ emulated</span></td><td>no Files API of its own; backed by Google Cloud Storage when a bucket is configured, <code>capabilities.files: false</code> otherwise</td></tr>
         </tbody>
       </table>
       <div class="callout warn">
@@ -253,6 +279,64 @@
 }</code></pre>
     </section>
 
+    <section id="operations">
+      <h2>Operations and surfaces</h2>
+      <p class="section-sub">What a dialect decodes from a path and encodes to one. The SDK builds these itself; a proxy reads them off <code>decodeRequest</code>.</p>
+<pre><code><span class="tok-key">type</span> <span class="tok-type">DecodedOperation</span> =
+  | { operation: <span class="tok-str">'responses.create'</span>; stream: <span class="tok-type">boolean</span>; request: <span class="tok-type">HelixRequest</span> }
+  | { operation: <span class="tok-str">'responses.get'</span>; responseId: <span class="tok-type">string</span> }
+  | { operation: <span class="tok-str">'responses.cancel'</span>; responseId: <span class="tok-type">string</span> }
+  | { operation: <span class="tok-str">'responses.delete'</span>; responseId: <span class="tok-type">string</span> }
+  | { operation: <span class="tok-str">'models.list'</span> }
+  | { operation: <span class="tok-str">'models.get'</span>; model: <span class="tok-type">string</span> }
+  | { operation: <span class="tok-str">'files.create'</span>; file: <span class="tok-type">FilesCreateParams</span> }
+  | { operation: <span class="tok-str">'files.get'</span>; fileId: <span class="tok-type">string</span> }
+  | { operation: <span class="tok-str">'files.delete'</span>; fileId: <span class="tok-type">string</span> }
+  | { operation: <span class="tok-str">'files.list'</span> };
+
+<span class="tok-key">type</span> <span class="tok-type">DecodedRequest</span> = <span class="tok-type">DecodedOperation</span> &amp; { source: <span class="tok-type">RequestSource</span> };
+
+<span class="tok-key">type</span> <span class="tok-type">DecodedResponse</span> =
+  | { operation: <span class="tok-str">'responses.create'</span> | <span class="tok-str">'responses.get'</span> | <span class="tok-str">'responses.cancel'</span>; response: <span class="tok-type">HelixResponse</span> }
+  | { operation: <span class="tok-str">'responses.delete'</span> | <span class="tok-str">'files.delete'</span>; deleted: { id: <span class="tok-type">string</span>; deleted: <span class="tok-key">true</span> } }
+  | { operation: <span class="tok-str">'models.list'</span>; models: <span class="tok-type">ModelInfo</span>[] }
+  | { operation: <span class="tok-str">'models.get'</span>; model: <span class="tok-type">ModelInfo</span> }
+  | { operation: <span class="tok-str">'files.create'</span> | <span class="tok-str">'files.get'</span>; file: <span class="tok-type">FileObject</span> }
+  | { operation: <span class="tok-str">'files.list'</span>; files: <span class="tok-type">FileObject</span>[] };   <span class="tok-com">// one arm per operation in the source</span>
+
+<span class="tok-fn">expectOperation</span>(decoded: <span class="tok-type">DecodedResponse</span>, operation: <span class="tok-type">K</span>, provider?: <span class="tok-type">string</span>): <span class="tok-type">Extract</span>&lt;<span class="tok-type">DecodedResponse</span>, { operation: <span class="tok-type">K</span> }&gt;;
+
+<span class="tok-key">interface</span> <span class="tok-type">RequestSource</span> { dialect: <span class="tok-type">DialectName</span>; surface: <span class="tok-type">WireSurface</span> }
+
+<span class="tok-key">type</span> <span class="tok-type">WireSurface</span> =
+  | <span class="tok-str">'openai.chat'</span>            <span class="tok-com">// POST /v1/chat/completions</span>
+  | <span class="tok-str">'openai.responses'</span>       <span class="tok-com">// POST /v1/responses</span>
+  | <span class="tok-str">'anthropic.messages'</span>     <span class="tok-com">// POST /v1/messages</span>
+  | <span class="tok-str">'anthropic.vertex'</span>       <span class="tok-com">// :rawPredict / :streamRawPredict — Claude on Vertex AI, opt-in</span>
+  | <span class="tok-str">'gemini.generate'</span>        <span class="tok-com">// :generateContent / :streamGenerateContent</span>
+  | <span class="tok-str">'gemini.interactions'</span>    <span class="tok-com">// POST /v1beta/interactions, opt-in</span>
+  | (<span class="tok-type">string</span> &amp; {});            <span class="tok-com">// open, so a third-party dialect can name its own</span>
+
+<span class="tok-key">interface</span> <span class="tok-type">EncodeOptions</span> {
+  onUnsupported?: <span class="tok-str">'ignore'</span> | <span class="tok-str">'warn'</span> | <span class="tok-str">'throw'</span>;   <span class="tok-com">// default 'warn'</span>
+  <span class="tok-com">/** Which of the target dialect's surfaces to emit on. A preference: another dialect's value is ignored. */</span>
+  surface?: <span class="tok-type">WireSurface</span>;
+}
+
+<span class="tok-key">interface</span> <span class="tok-type">EncodedRequest</span> { wire: <span class="tok-type">WireRequest</span>; warnings: <span class="tok-type">HelixWarning</span>[] }</code></pre>
+      <div class="callout">
+        The model and file routes also carry a surface — <code>openai.models</code>, <code>openai.files</code>,
+        <code>gemini.models</code>, <code>gemini.files</code>, <code>anthropic.models</code>,
+        <code>anthropic.files</code> — through the open <code>(string &amp; {})</code> arm; the union names only the generation surfaces.
+      </div>
+      <div class="callout">
+        <code>surface</code> is read by the <code>gemini</code> dialect (<code>'gemini.interactions'</code>) and the
+        <code>anthropic</code> dialect (<code>'anthropic.vertex'</code>, which <code>VertexAnthropicTransport</code>
+        requires). The <code>openai</code> dialect ignores it and infers its surface from the source, so
+        "translate this Gemini request to <code>/v1/responses</code> specifically" is not expressible yet.
+      </div>
+    </section>
+
     <section id="error">
       <h2><code>HelixError</code></h2>
       <p class="section-sub">The only part of core with behaviour.</p>
@@ -276,45 +360,74 @@
     <section id="exports">
       <h2>All exports</h2>
       <p class="section-sub"><code>Dialect</code> and <code>Transport</code> are public on purpose: a dialect or an endpoint can be added from outside without modifying the package.</p>
-<pre><code><span class="tok-com">// entry and configuration</span>
-Helix, HelixConfig, Capabilities, Dialect, DialectName, Transport
+<pre><code><span class="tok-com">// SDK</span>
+Helix, HelixConfig, Responses, Files, Models, Test, ResourceContext
 
-<span class="tok-com">// wire</span>
+<span class="tok-com">// capabilities and the extension points</span>
+Capabilities, FULL_CAPABILITIES, Dialect, DialectName, Transport
+
+<span class="tok-com">// dialects</span>
+dialects, openaiDialect, geminiDialect, anthropicDialect
+
+<span class="tok-com">// transports — one class and one config per endpoint</span>
+transports, HttpTransport, HttpTransportConfig
+OpenAITransport, OpenAITransportConfig
+OpenAICompatibleTransport, OpenAICompatibleTransportConfig
+AzureTransport, AzureTransportConfig
+FoundryOpenAITransport, FoundryOpenAITransportConfig
+FoundryAnthropicTransport, FoundryAnthropicTransportConfig, FoundryHosting
+GeminiTransport, GeminiTransportConfig
+GeminiEnterpriseTransport, GeminiEnterpriseTransportConfig
+VertexAnthropicTransport, VertexAnthropicTransportConfig
+AnthropicTransport, AnthropicTransportConfig
+
+<span class="tok-com">// auth — usable on their own, no extra dependency</span>
+GoogleAuth, GoogleAuthConfig, ServiceAccountKey
+AzureAuth, AzureAuthConfig, ServicePrincipal
+BearerAuth, BearerAuthConfig, TokenResult
+
+<span class="tok-com">// wire and HTTP helpers</span>
 WireRequest, WireResponse, HttpMethod, MultipartBody, MultipartPart
-DecodedRequest, DecodedOperation, DecodedResponse, HelixOperationName
-EncodedRequest, EncodeOptions, HelixWarning, HelixWarningCode
+normalizeHeaders, isMultipartBody
+parseSse, formatSse, SseFrame, resolveUrl, DEFAULT_TIMEOUT_MS
+
+<span class="tok-com">// operations, surfaces and encoding</span>
+DecodedRequest, DecodedOperation, DecodedResponse, HelixOperationName, expectOperation
 RequestSource, WireSurface
+EncodedRequest, EncodeOptions, HelixWarning, HelixWarningCode
 
 <span class="tok-com">// request IR</span>
-HelixRequest, InputMessage, InputContentPart, InputText, InputFile
-InputToolCall, InputToolResult, HelixTool, HelixToolChoice
-HelixResponseFormat, HelixRole
+HelixRequest, HelixRole, InputMessage, InputContentPart, InputText, InputFile
+InputToolCall, InputToolResult, InputReasoning
+HelixTool, HelixToolChoice, HelixResponseFormat
 
 <span class="tok-com">// response IR</span>
-HelixResponse, HelixResponseMetadata, OutputItem, OutputMessage
-OutputContentPart, OutputText, OutputRefusal, OutputToolCall, OutputReasoning
-HelixUsage, HelixResponseStatus, HelixFinishReason
+HelixResponse, HelixResponseMetadata, HelixResponseStatus, HelixFinishReason
+OutputItem, OutputMessage, OutputContentPart, OutputText, OutputRefusal
+OutputToolCall, OutputReasoning, HelixUsage, emptyUsage
+HelixObject, HelixObjectKind
 
 <span class="tok-com">// usage mappers — provider vocabulary → HelixUsage, without the IR round trip</span>
-decodeGenerateUsage, decodeInteractionUsage, decodeChatUsage, decodeResponsesUsage
-decodeMessagesUsage, emptyUsage
+decodeChatUsage, decodeResponsesUsage, decodeGenerateUsage, decodeInteractionUsage
+decodeMessagesUsage
 
 <span class="tok-com">// streaming</span>
 HelixEvent, HelixEventType, HelixDelta, ResponseStartEvent, ContentStartEvent
 ContentDeltaEvent, ContentStopEvent, ResponseDeltaEvent, ResponseDoneEvent, ErrorEvent
+ResponseAccumulator, eventsToResponse
 
 <span class="tok-com">// resources</span>
 FileObject, FilesCreateParams, HelixFilePurpose, HelixFileStatus, ModelInfo
 
 <span class="tok-com">// errors</span>
-HelixError, HelixErrorCategory, HelixErrorInit</code></pre>
+HelixError, HelixErrorCategory, HelixErrorInit, isHelixError, defaultStatusFor</code></pre>
 
       <h3>Subpath exports</h3>
 <pre><code><span class="tok-key">import</span> { … } <span class="tok-key">from</span> <span class="tok-str">'@axium-lab/helix'</span>;              <span class="tok-com">// everything</span>
 <span class="tok-key">import</span> { dialects } <span class="tok-key">from</span> <span class="tok-str">'@axium-lab/helix/dialects'</span>;
 <span class="tok-key">import</span> { … } <span class="tok-key">from</span> <span class="tok-str">'@axium-lab/helix/transports'</span>;
-<span class="tok-key">import type</span> { … } <span class="tok-key">from</span> <span class="tok-str">'@axium-lab/helix/core'</span>;</code></pre>
-      <p>Runtime helpers also exported: <code>isHelixError</code>, <code>defaultStatusFor</code>, <code>expectOperation</code>, <code>eventsToResponse</code>, <code>ResponseAccumulator</code>, <code>FULL_CAPABILITIES</code>, <code>HelixObject</code>, <code>parseSse</code>, <code>formatSse</code>, <code>resolveUrl</code>, <code>DEFAULT_TIMEOUT_MS</code>, <code>transports</code>, <code>HttpTransport</code>.</p>
+<span class="tok-key">import</span> { … } <span class="tok-key">from</span> <span class="tok-str">'@axium-lab/helix/core'</span>;          <span class="tok-com">// the IR, no SDK facade</span></code></pre>
+      <p><code>/core</code> holds the IR — request, response, events, operations, surfaces, warnings, errors, wire and capabilities — with their helpers; <code>/dialects</code> the translators, the <code>dialects</code> registry and the usage mappers; <code>/transports</code> the transports, auth and the HTTP and SSE helpers. The root re-exports all three and adds the SDK. <code>/dialects</code> and <code>/core</code> are the better choice for a proxy, since they avoid pulling in the SDK facade.</p>
     </section>
 
     <section id="dev">
@@ -347,8 +460,10 @@ npm run build         <span class="tok-com"># tsup + the dist guard</span></code
       <p><code>llm-mock</code> needs no credentials and costs nothing; it is configured in <code>.env.test</code>, committed on purpose. Real provider keys go in <code>.env.test.local</code>, which is git-ignored.</p>
 
       <h3>Why v0.1 is kept</h3>
-      <p>v0.1 is frozen on <code>main</code> with 8 ADRs, as a map of provider quirks paid for against real APIs. Several were carried into this rewrite and re-confirmed against a live server — the hardcoded Azure deployments api-version, Gemini's fixed 48 h retention, Gemini Enterprise having no Files API and being fronted by Cloud Storage, Gemini Enterprise listing publisher models <strong>globally and only on <code>v1beta1</code></strong>, and the eleven error categories with their <code>httpStatus</code> fallbacks.</p>
-<pre><code>git show main:src/internal/providers/azure/azure.models.ts</code></pre>
+      <p>v0.1 was a different codebase with 8 ADRs, a map of provider quirks paid for against real APIs. It is not in the tree any more; the last commit that carried it is <code>51aa202</code>, under <code>old_code/</code>. Several quirks were carried into this rewrite — the hardcoded Azure deployments api-version (ADR-0004), Gemini's fixed 48 h retention, Gemini Enterprise having no Files API and being fronted by Cloud Storage, Gemini Enterprise listing publisher models <strong>globally and only on <code>v1beta1</code></strong> (re-confirmed against a live project), and the eleven error categories with their <code>httpStatus</code> fallbacks (ADR-0006).</p>
+<pre><code>git show 51aa202:old_code/docs/adr/README.md                          <span class="tok-com"># the ADR index</span>
+git show 51aa202:old_code/docs/adr/0004-helix-azure-list-models.md
+git show 51aa202:old_code/src/internal/providers/azure/azure.models.ts</code></pre>
     </section>
   </main>
 </div>

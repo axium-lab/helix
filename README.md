@@ -1,4 +1,11 @@
+![helix: one request shape for every LLM provider](.github/assets/banner.png)
+
 # Helix
+
+[![npm version](https://img.shields.io/npm/v/@axium-lab/helix)](https://www.npmjs.com/package/@axium-lab/helix)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Bundle size](https://img.shields.io/bundlephobia/minzip/@axium-lab/helix)](https://bundlephobia.com/package/@axium-lab/helix)
+[![Dependencies](https://img.shields.io/badge/dependencies-0-e5534b)](package.json)
 
 Translation between LLM wire formats, plus a provider-agnostic SDK.
 
@@ -38,7 +45,7 @@ Two things the `openai` dialect does **not** do yet, both loud rather than silen
   `AzureTransport` still report `capabilities.responseState: true` — the
   capability describes the endpoint, and the dialect has not caught up with it.
 - **No explicit target surface.** `encodeOptions.surface` is read by the `gemini`
-  dialect only; this one infers its surface from the source, so "translate this
+  and `anthropic` dialects only; this one infers its surface from the source, so "translate this
   Gemini request to `/v1/responses` specifically" is not expressible.
 
 Gemini's [Interactions API](https://ai.google.dev/gemini-api/docs) — the surface
@@ -54,7 +61,7 @@ new Helix({
 
 It adds stored responses (`helix.responses.get` / `.cancel` / `.delete`,
 `store`, `background`, `previous_response_id`) and `reasoning.effort` maps
-directly onto `thinking_level`. Two things to know before switching:
+directly onto `thinking_level`. Four things to know before switching:
 
 - **It exposes no sampling controls.** `temperature`, `top_p`, `top_k`, `n` and the
   penalties do not exist on this surface; each one warns when dropped.
@@ -90,8 +97,8 @@ point of separating the two.
 | `VertexAnthropicTransport` — **Claude on Vertex AI**, needs `encodeOptions.surface: 'anthropic.vertex'` | `anthropic` | ✅ | ✅ | ❌ no Models API there | ❌ no Files API there | **mocked `fetch` only** — never a live project |
 | **Bedrock** | `anthropic` | ❌ not planned | | | | |
 
-Authentication is a key everywhere, plus OAuth where the vendor offers it: Google
-on Gemini Enterprise and Vertex (below), and **Microsoft Entra ID on the three
+Authentication is a key wherever the vendor issues one, plus OAuth where it offers
+it: Google on Gemini Enterprise and Vertex, which take no key at all (below), and **Microsoft Entra ID on the three
 Azure transports** — a service principal, a token, a callback, or the host's managed
 identity. Neither needs a dependency.
 
@@ -374,9 +381,11 @@ new AnthropicTransport({
   envelopes decode. There is no `purpose` on this wire, so it is dropped with a
   warning.
 - **Not carried:** server and Anthropic-defined tools (`web_search_*`,
-  `bash_*`, `code_execution_*`…), server tool result blocks, citations, per-block
-  `cache_control`, and the `anthropic-beta` header of an inbound request. All six
-  are listed at the bottom of `src/dialects/anthropic/index.ts`.
+  `bash_*`, `code_execution_*`…), server tool result blocks and citations,
+  per-block `cache_control`, and the `anthropic-beta` header of an inbound
+  request; a streamed thinking signature reaches `response.done` only. These, with
+  `pause_turn` above, are the six known gaps listed at the bottom of
+  `src/dialects/anthropic/index.ts`.
 
 ⚠️ **OpenAI-compatible vendors** (Groq, Ollama, OpenRouter, vLLM…) implement the
 generation surface reliably and the rest inconsistently. Declare what yours
@@ -433,8 +442,8 @@ not Storage.
 
 ### Known limitations
 
-- **File uploads are held in memory.** `file` takes a `Uint8Array`; there is no
-  streaming upload. Gemini's own limit for a single-chunk upload is around 20 MB.
+- **File uploads are held in memory.** `file` takes a `Uint8Array`, or a string
+  holding the contents themselves (not a path); there is no streaming upload. Gemini's own limit for a single-chunk upload is around 20 MB.
 - **Model names are not translated.** Sending an OpenAI request to Gemini produces
   a Gemini-shaped call for `gpt-4o-mini`. Choosing an equivalent model is a policy
   decision and belongs to the caller.
@@ -556,7 +565,7 @@ npm run build         # tsup + the dist guard
 |---|---|---|---|
 | `test:unit` | fixtures on disk | **no** | dialects, the IR, pure logic |
 | `test:mock` | [llm-mock](https://github.com/axium-lab/llm-mock) | yes | transports, assembly, real wire shapes |
-| `test:integration` | OpenAI, Anthropic, Gemini, Gemini Enterprise — **not Azure** | yes | self-skips without credentials |
+| `test:integration` | OpenAI, Anthropic, Gemini, Gemini Enterprise, Claude in Foundry, Foundry `/openai/v1`, Claude on Vertex — **not `AzureTransport`** | yes | each suite self-skips without its credentials |
 | `test:manual` | real providers | yes | a scratchpad, not a check — **excluded from `npm test` and from CI** |
 
 The manual tier is a **mode, not a directory in the run**: `HELIX_MANUAL=1` makes
@@ -587,9 +596,9 @@ is `51aa202`, under `old_code/`. Several quirks were carried into this rewrite:
 
 - Azure lists deployments with `api-version=2023-03-15-preview` **hardcoded**:
   newer versions return 404 on that endpoint even when valid for inference
-  (ADR-0004). Carried over, **not re-confirmed** — no live Azure test exists here.
+  (ADR-0004). Carried over, **not re-confirmed** by an automated live test in this repo.
 - Gemini Files enforces a **fixed 48 h retention**; `purpose` and `expires_after`
-  are accepted and ignored.
+  are dropped with an `unsupported_param` warning.
 - Gemini Enterprise has no Files API at all, and is fronted by Cloud Storage instead.
 - Gemini Enterprise lists publisher models **globally and only on `v1beta1`** — the
   project-qualified path 404s, and so does `v1`. The same shape as Azure's pinned

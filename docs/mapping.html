@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Field mapping — Helix</title>
-<meta name="description" content="Every field, three formats: how an OpenAI or Gemini payload becomes the Helix IR and comes back out. Which fields survive untouched, which are restructured, which are derived, and which are dropped with a warning." />
+<meta name="description" content="Every field, three formats: how an OpenAI or Gemini payload becomes the Helix IR and comes back out. Which fields survive untouched, which are restructured, which are derived, and which are dropped." />
 <meta name="theme-color" content="#0b0e14" />
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%235b7cfa'/><text x='16' y='23' font-family='monospace' font-size='15' font-weight='700' fill='%23ffffff' text-anchor='middle'>Hx</text></svg>" />
 <link rel="stylesheet" href="styles.css" />
@@ -30,10 +30,10 @@
     <span class="eyebrow">Guide</span>
     <h1>Field mapping</h1>
     <p class="sub">
-      Every field, three formats. <a href="dialects.html">Dialects</a> explains the four functions;
+      Every field, three formats. <a href="dialects.html">Dialects</a> explains the seven methods;
       this page shows what they actually do to your payload — which fields cross untouched, which change
       shape, which Helix has to <strong>work out</strong> because the wire never says them, and which
-      are dropped with a warning.
+      are dropped — and whether you are told.
     </p>
   </div>
 </header>
@@ -173,7 +173,7 @@
           </tr>
           <tr>
             <td><span class="badge" style="color:var(--map-lossy)">● Dropped</span></td>
-            <td>The target has nowhere to put it. It is dropped and a <a href="sdk.html#warnings"><code>HelixWarning</code></a> is emitted — never silently.</td>
+            <td>One side has nowhere to put it. On a request, most drops emit a <a href="sdk.html#warnings"><code>HelixWarning</code></a> from <code>encodeRequest</code> — but a few are silent by design, and the row says so. On a response, drops are always silent: <code>decodeResponse</code> and <code>encodeResponse</code> have no warnings channel, and the untouched payload stays in <code>metadata.raw</code>.</td>
             <td><code>user</code> → <code>user</code> → <span class="dash">nothing</span>; Gemini has no end-user field</td>
           </tr>
         </tbody>
@@ -183,6 +183,12 @@
     <section id="map">
       <h2>Every field</h2>
       <p class="section-sub">Hover or focus a row to see what happens to it. Click a colour to filter. The middle column is the IR — everything passes through it.</p>
+      <div class="callout">
+        <strong>The map covers OpenAI <code>chat/completions</code> ⟷ IR ⟷ Gemini <code>generateContent</code></strong>
+        — the default surface of each. OpenAI's <code>/v1/responses</code>, Gemini's Interactions API and the
+        Anthropic dialect map several fields differently (Interactions, for one, turns <code>reasoning.effort</code>
+        into <code>thinking_level</code> and keeps tool call ids) and are not drawn here.
+      </div>
 
       <div class="map-panel">
         <div class="map-controls">
@@ -301,16 +307,19 @@
         why <code>InputToolResult</code> carries both an id and a name.
       </div>
       <div class="callout warn">
-        <strong>Going the other way, that id is invented.</strong> Decoding Gemini synthesises
-        <code>call_gemini_&lt;contentIndex&gt;_&lt;partIndex&gt;</code> from the position in the request — dialects are
-        pure, so no counters, no randomness, no clock. It is stable within one request, which is all correlation
-        needs, and <strong>must not be persisted</strong>.
+        <strong>Going the other way, the id may be invented.</strong> When a <code>functionCall</code> carries an
+        <code>id</code> of its own — newer models send one — decoding uses it. Otherwise it synthesises one from the
+        position: <code>call_gemini_&lt;contentIndex&gt;_&lt;partIndex&gt;</code> in a request,
+        <code>call_gemini_&lt;candidateIndex&gt;_&lt;partIndex&gt;</code> in a response. Dialects are pure, so no
+        counters, no randomness, no clock. A synthesised id is stable within one payload, which is all correlation
+        needs, and <strong>must not be persisted</strong> — the two schemes are independent, so the same call
+        replayed in a later request gets a different one.
       </div>
     </section>
 
     <section id="dropped">
       <h2>What gets dropped</h2>
-      <p class="section-sub">The complete list of parameters that cannot survive an OpenAI → Gemini trip, and what you get told about it. Each one emits a <code>HelixWarning</code> from <code>encodeRequest</code>.</p>
+      <p class="section-sub">Every IR request field that cannot survive encoding to <code>generateContent</code>, and what you get told about it. A warning lands in <code>encodeRequest</code>'s <code>warnings</code> under the default <code>onUnsupported: 'warn'</code>; <code>'ignore'</code> suppresses it and <code>'throw'</code> turns it into an <code>invalid_request</code> <code>HelixError</code>. Rows marked <em>none</em> are dropped without a warning in every mode.</p>
       <div class="table-scroll">
         <table>
           <thead><tr><th>IR field</th><th>Warning</th><th>Why</th></tr></thead>
@@ -320,9 +329,17 @@
             <tr><td><code>tools[].strict</code></td><td><code>unsupported_param</code></td><td>Gemini function declarations have no strict flag.</td></tr>
             <tr><td><code>text.format.strict</code></td><td><code>unsupported_param</code></td><td>Same, for response schemas.</td></tr>
             <tr><td><code>text.format.name</code></td><td><code>lossy_conversion</code></td><td>Gemini response schemas are unnamed. Decoding back supplies the placeholder <code>response</code>.</td></tr>
-            <tr><td><code>reasoning.effort</code></td><td><code>lossy_conversion</code></td><td>Gemini expresses reasoning as a token budget, not an effort level. <code>reasoning.max_tokens</code> does survive, as <code>thinkingBudget</code>.</td></tr>
+            <tr><td><code>additionalProperties</code>, <code>$schema</code>, <code>$id</code>, <code>$ref</code>, <code>strict</code>, <code>definitions</code>, <code>$defs</code> inside a schema</td><td><code>lossy_conversion</code></td><td>Gemini accepts a subset of OpenAPI Schema and rejects unknown keys, so they are stripped from tool parameters and response schemas.</td></tr>
+            <tr><td><code>reasoning.effort</code></td><td><code>lossy_conversion</code></td><td><code>generateContent</code> expresses reasoning as a token budget, not an effort level. <code>reasoning.max_tokens</code> does survive, as <code>thinkingBudget</code>.</td></tr>
+            <tr><td><code>reasoning.effort</code> alongside <code>reasoning.max_tokens</code></td><td><span class="dash">none</span></td><td>The budget wins and is sent; the effort is skipped without a word.</td></tr>
+            <tr><td><code>reasoning.summary</code></td><td><span class="dash">none</span></td><td>Interactions' <code>thinking_summaries</code>; <code>generateContent</code> has no equivalent.</td></tr>
+            <tr><td><code>store</code>, <code>background</code>, <code>previous_response_id</code></td><td><span class="dash">none</span></td><td>Only a surface that stores responses can use them, and <code>generateContent</code> stores nothing.</td></tr>
+            <tr><td><code>tool_call.id</code></td><td><span class="dash">none</span></td><td>By design: Gemini ignores ids and correlates by name, so sending one would buy nothing.</td></tr>
+            <tr><td><code>reasoning</code> input part</td><td><span class="dash">none</span></td><td>No part to carry replayed reasoning in the input. The signature Gemini validates on a replayed call travels on <code>tool_call.signature</code> instead.</td></tr>
+            <tr><td><code>tool_result.is_error</code></td><td><span class="dash">none</span></td><td><code>functionResponse</code> has no error flag.</td></tr>
             <tr><td><code>tool_result</code> with no <code>name</code></td><td><code>unsupported_content</code></td><td>Gemini correlates by function name and has nowhere to put an id, so the part is unencodable and is skipped.</td></tr>
-            <tr><td><code>input_file</code> with <code>file_data</code> and no <code>mime_type</code></td><td><code>unsupported_content</code></td><td>Gemini requires a mime type for inline data; OpenAI infers it.</td></tr>
+            <tr><td><code>input_file</code> with <code>file_data</code> and no <code>mime_type</code></td><td><code>unsupported_content</code></td><td>Gemini requires a mime type for inline data. The chat decoder never sets one, so this is every inline file and every <code>image_url</code> that arrived on <code>chat/completions</code>.</td></tr>
+            <tr><td><code>input_file.filename</code></td><td><span class="dash">none</span></td><td>Neither <code>fileData</code> nor <code>inlineData</code> has a filename.</td></tr>
           </tbody>
         </table>
       </div>
@@ -332,7 +349,12 @@
           <thead><tr><th>IR field</th><th>Warning</th><th>Why</th></tr></thead>
           <tbody>
             <tr><td><code>top_k</code></td><td><code>unsupported_param</code></td><td>OpenAI chat completions has no <code>top_k</code>.</td></tr>
-            <tr><td><code>reasoning</code></td><td><code>unsupported_param</code></td><td>Not expressible on this surface — use <code>/v1/responses</code>.</td></tr>
+            <tr><td><code>reasoning</code></td><td><code>unsupported_param</code></td><td>The whole object. Not expressible on this surface — use <code>/v1/responses</code>.</td></tr>
+            <tr><td><code>reasoning</code> input part</td><td><span class="dash">none</span></td><td>An assistant message carries only text and tool calls here.</td></tr>
+            <tr><td><code>tool_call.signature</code></td><td><span class="dash">none</span></td><td><code>tool_calls[]</code> has no field for it.</td></tr>
+            <tr><td><code>tool_result.is_error</code></td><td><span class="dash">none</span></td><td>A <code>tool</code> message has no error flag.</td></tr>
+            <tr><td><code>store</code>, <code>background</code>, <code>previous_response_id</code></td><td><span class="dash">none</span></td><td>The IR fields address a stored response, which this encoder never writes. A chat client's own <code>store</code> flag is a different thing: unrecognised by the chat decoder, it rides in <code>passthrough</code>.</td></tr>
+            <tr><td><code>input_file.mime_type</code></td><td><span class="dash">none</span></td><td>A <code>file</code> part carries <code>file_id</code>, <code>file_data</code> and <code>filename</code> only.</td></tr>
           </tbody>
         </table>
       </div>
@@ -340,7 +362,9 @@
         <strong>Anything Helix does not recognise is not dropped at all.</strong> Unmapped top-level fields land in
         <code>passthrough</code> verbatim — <code>logprobs</code>, <code>service_tier</code>,
         <code>safetySettings</code>, <code>cachedContent</code>, and whatever a provider ships next week. On the way
-        out they are re-applied, but never over a field the dialect mapped deliberately.
+        out both encoders re-apply them, but never over a field the dialect mapped deliberately — and they do so
+        across dialects too, with no filtering and no warning, so an OpenAI-only field such as <code>logprobs</code>
+        reaches Gemini verbatim. The <code>dropped_passthrough</code> warning code is declared but not emitted today.
       </div>
     </section>
   </main>
@@ -375,14 +399,20 @@ const REQUEST = [
     n: 'Gemini needs the system prompt beside contents, so the IR gives it a channel of its own. Only a contiguous run of system/developer messages at the START is lifted — messages appearing mid-conversation stay in place, because collapsing them would move them.', s: 'dialects/openai/request.chat.ts' },
   { oa: 'role: "system" (mid)', ir: 'system message', gm: 'role: "user"', k: 'reshape',
     n: 'Gemini has no system role inside contents, so a mid-conversation system message becomes a user turn rather than being dropped. The position survives; the role does not.', s: 'dialects/gemini/request.ts' },
+  { oa: 'role: "developer"', ir: 'developer message', gm: 'role: "user"', k: 'reshape',
+    n: 'A leading developer message is lifted into instructions exactly like a system one, and comes back to chat/completions as system. Mid-conversation it keeps its role on chat/completions; Gemini has no such role and sends it as a user turn.', s: 'dialects/gemini/request.ts' },
   { oa: 'role: "assistant"', ir: 'assistant', gm: 'role: "model"', k: 'same',
     n: 'Asymmetry 5. Purely a rename, normalised away by the IR — which has no "model" role and no "tool" role either.', s: 'core/request.ts' },
   { oa: 'content: string', ir: 'input_text', gm: 'parts[].text', k: 'same',
     n: 'The common case. A string on OpenAI becomes a single input_text part; Gemini has always been a parts array.', s: 'dialects/openai/request.chat.ts' },
-  { oa: 'content[].file', ir: 'input_file', gm: 'fileData / inlineData', k: 'reshape',
-    n: 'file_id becomes fileData.fileUri and is the portable path. file_data is inline bytes and becomes inlineData — which Gemini rejects without a mimeType, so the part is dropped with a warning rather than sent broken.', s: 'dialects/gemini/request.ts' },
-  { oa: 'content[].image_url', ir: 'input_file.file_data', gm: 'inlineData', k: 'reshape',
-    n: 'OpenAI’s image_url.url is folded into the same input_file part as any other inline data — the IR does not model images separately.', s: 'dialects/openai/request.chat.ts' },
+  { oa: 'content[].file.file_id', ir: 'input_file.file_id', gm: 'fileData.fileUri', k: 'reshape',
+    n: 'The portable path: a file referenced by id crosses to Gemini as fileData.fileUri, with a mimeType only when the IR has one.', s: 'dialects/gemini/request.ts' },
+  { oa: 'content[].file.file_data', ir: 'input_file.file_data', gm: null, k: 'lossy',
+    n: 'Inline bytes would become inlineData, which Gemini rejects without a mimeType. chat/completions sends none and the decoder sets none, so on the way to Gemini every inline file is dropped with an unsupported_content warning rather than sent broken. With a mime_type in the IR — from Gemini itself, say — it does cross as inlineData.', s: 'dialects/gemini/request.ts' },
+  { oa: 'content[].file.filename', ir: 'input_file.filename', gm: null, k: 'lossy',
+    n: 'Neither fileData nor inlineData has a filename. Dropped silently; it survives a chat → chat round trip.', s: 'dialects/gemini/request.ts' },
+  { oa: 'content[].image_url', ir: 'input_file.file_data', gm: null, k: 'lossy',
+    n: 'OpenAI’s image_url.url — a URL or a data: URI — is stored as file_data with no mime_type; the IR does not model images separately. That makes it the case above: Gemini drops it with an unsupported_content warning. Encoding back to chat/completions it becomes a file part, not an image_url.', s: 'dialects/openai/request.chat.ts' },
 
   { sec: 'Tools' },
   { oa: 'tools[].function', ir: 'tools[]', gm: 'functionDeclarations[]', k: 'reshape',
@@ -396,7 +426,7 @@ const REQUEST = [
 
   { sec: 'Tool exchange' },
   { oa: 'tool_calls[].id', ir: 'tool_call.id', gm: null, k: 'lossy',
-    n: 'Asymmetry 1. Gemini ignores ids entirely and correlates by function name — measured: it answers 200 with a foreign id, with ours, and with none. Sending one would buy nothing and would hide the fact that the id does not survive the trip.', s: 'dialects/gemini/request.ts' },
+    n: 'Asymmetry 1. Gemini ignores ids entirely and correlates by function name — measured: it answers 200 with a foreign id, with ours, and with none. Sending one would buy nothing and would hide the fact that the id does not survive the trip. Dropped silently, by design: no warning. Decoding Gemini uses its own functionCall.id when one is present and synthesises one otherwise.', s: 'dialects/gemini/request.ts' },
   { oa: 'function.arguments', ir: 'arguments + raw_arguments', gm: 'functionCall.args', k: 'reshape',
     n: 'Asymmetry 2. A JSON string on OpenAI, a JSON object on Gemini. The IR keeps BOTH: `arguments` is the parsed value every dialect can use, `raw_arguments` the original string — because parse-then-reserialise loses key order and numeric formatting, so an OpenAI → OpenAI round trip would not be byte-exact.', s: 'core/request.ts' },
   { oa: 'role: "tool" message', ir: 'tool_result part', gm: 'parts[].functionResponse', k: 'reshape',
@@ -404,7 +434,11 @@ const REQUEST = [
   { oa: 'tool_call_id', ir: 'tool_call_id + name', gm: 'functionResponse.name', k: 'derive',
     n: 'A tool message carries only an id, so the function name is recovered by looking back at the call that requested it. Without that, a translation to Gemini would have nothing to correlate on — and a tool_result with no name is unencodable there.', s: 'dialects/openai/request.chat.ts' },
   { oa: null, ir: 'tool_call.signature', gm: 'thoughtSignature', k: 'derive',
-    n: 'The field that makes a multi-turn tool exchange work at all. Gemini requires the signature echoed back when a call is replayed: without it, 400 "Function call is missing a thought_signature". It is a SIBLING key of functionCall, not a field inside it — which is exactly why it is easy to miss. Never synthesise one.', s: 'core/request.ts' },
+    n: 'The field that makes a multi-turn tool exchange work at all. Gemini requires the signature echoed back when a call is replayed: without it, 400 "Function call is missing a thought_signature". It is a SIBLING key of functionCall, not a field inside it — which is exactly why it is easy to miss. Never synthesise one. chat/completions has nowhere to put it and drops it silently.', s: 'core/request.ts' },
+  { oa: null, ir: 'reasoning (input part)', gm: null, k: 'lossy',
+    n: 'Reasoning replayed as context — text and the signature the provider validates — as decoded from Gemini Interactions or Anthropic. Neither chat/completions nor generateContent has a slot for it in the input, and both skip the part without a warning. On generateContent the signature that matters travels on tool_call.signature instead.', s: 'core/request.ts' },
+  { oa: null, ir: 'tool_result.is_error', gm: null, k: 'lossy',
+    n: 'Anthropic marks a failed tool result explicitly. A role: "tool" message and a functionResponse both carry the failure in the payload, if at all, so the flag is dropped silently by both encoders.', s: 'core/request.ts' },
 
   { sec: 'Sampling', pre: { gm: 'generationConfig.' } },
   { oa: 'temperature', ir: 'temperature', gm: 'temperature', k: 'same', n: 'Straight across, only the nesting changes.', s: 'dialects/gemini/request.ts' },
@@ -428,40 +462,62 @@ const REQUEST = [
   { oa: 'json_schema.name', ir: 'text.format.name', gm: null, k: 'lossy',
     n: 'Asymmetry 9, found after the fixtures README. OpenAI requires a schema name, Gemini has nowhere to put one — dropped with a lossy_conversion warning. Decoding Gemini supplies the placeholder name "response" so the IR stays valid.', s: 'dialects/gemini/request.ts' },
   { oa: null, ir: 'reasoning.effort', gm: null, k: 'lossy',
-    n: 'Gemini expresses reasoning as a token budget, not an effort level, so effort is dropped with a warning. Note the IR has a `minimal` level specifically for Gemini’s thinking_level, whose lowest setting is "little to no thinking" rather than off.', s: 'dialects/gemini/request.ts' },
+    n: 'generateContent expresses reasoning as a token budget, not an effort level, so effort is dropped: with a lossy_conversion warning when it is alone, silently when reasoning.max_tokens is also set, because the budget wins. Only true of generateContent — Interactions maps effort to thinking_level, which is what the IR’s `minimal` level exists for.', s: 'dialects/gemini/request.ts' },
   { oa: null, ir: 'reasoning.max_tokens', gm: 'thinkingBudget', k: 'same',
-    n: 'Nested under thinkingConfig on the wire. The half of the reasoning controls that does survive to Gemini. On chat/completions the whole reasoning object is dropped — use /v1/responses instead.', s: 'dialects/gemini/request.ts' },
+    n: 'Nested under thinkingConfig on the wire. The half of the reasoning controls that does survive to Gemini. On chat/completions the whole reasoning object is dropped with an unsupported_param warning — use /v1/responses instead.', s: 'dialects/gemini/request.ts' },
+  { oa: null, ir: 'reasoning.summary', gm: null, k: 'lossy',
+    n: 'Interactions’ thinking_summaries. generateContent has no equivalent and drops it silently; chat/completions warns about the reasoning object as a whole.', s: 'dialects/gemini/request.ts' },
+
+  { sec: 'Stored responses' },
+  { oa: null, ir: 'store', gm: null, k: 'lossy',
+    n: 'Whether the provider keeps the response as a fetchable resource — only meaningful on Interactions or /v1/responses. Neither encoder here writes it, and neither warns. A chat client’s own store flag is not this field: the chat decoder does not recognise it, so it rides in passthrough.', s: 'core/request.ts' },
+  { oa: null, ir: 'background', gm: null, k: 'lossy',
+    n: 'Run without holding the connection open. Same story as store: dropped silently by both encoders here.', s: 'core/request.ts' },
+  { oa: null, ir: 'previous_response_id', gm: null, k: 'lossy',
+    n: 'Continue from a stored response — Interactions’ previous_interaction_id. Neither surface here can continue from one, and both drop it silently.', s: 'core/request.ts' },
 
   { sec: 'Everything else' },
   { oa: 'unrecognised fields', ir: 'passthrough', gm: 'unrecognised fields', k: 'same',
-    n: 'The field that stops silent loss. logprobs, stream_options, service_tier, safetySettings, cachedContent and anything shipped after this code was written land here verbatim, and are re-applied on the way out — but never over a field the dialect mapped deliberately.', s: 'core/request.ts' },
+    n: 'The field that stops silent loss. logprobs, stream_options, service_tier, safetySettings, cachedContent and anything shipped after this code was written land here verbatim, and are re-applied on the way out — but never over a field the dialect mapped deliberately. Re-applied across dialects as well, unfiltered and without a warning: an OpenAI-only field reaches the Gemini body as-is.', s: 'dialects/gemini/request.ts' },
 ];
 
 const RESPONSE = [
   { sec: 'Envelope' },
   { oa: 'id', ir: 'id', gm: 'responseId', k: 'same', n: 'Note the name: responseId, not id — and it is absent on older Gemini models, in which case the IR carries an empty string.', s: 'dialects/gemini/response.ts' },
   { oa: 'created', ir: 'created_at', gm: null, k: 'lossy',
-    n: 'Gemini sends no timestamp at all. created_at and completed_at are number | null precisely so nothing has to be invented to fill the gap.', s: 'core/response.ts' },
+    n: 'Gemini sends no timestamp at all. created_at and completed_at are number | null precisely so nothing has to be invented to fill the gap. Encoding back to chat/completions writes created: 0 when the IR has null.', s: 'dialects/openai/response.chat.ts' },
+  { oa: null, ir: 'completed_at', gm: null, k: 'lossy',
+    n: 'Neither surface reports when generation finished, so both decoders leave it null and neither encoder writes it. Interactions does fill it, from a finished interaction’s updated time.', s: 'core/response.ts' },
+  { oa: null, ir: 'status', gm: null, k: 'derive',
+    n: 'Neither surface has a response status; it is read off the first choice’s or candidate’s finish reason. chat/completions: length or content_filter → incomplete, none yet → in_progress, anything else → completed. generateContent: MAX_TOKENS and the safety family → incomplete; no finishReason → failed when there is no output, in_progress otherwise. Neither encoder writes it.', s: 'dialects/gemini/response.ts' },
+  { oa: null, ir: 'error', gm: null, k: 'lossy',
+    n: 'Always null from both: a failed call is an error status, which decodeResponse throws as a HelixError rather than returning. Neither encoder writes the field; Interactions and /v1/responses do fill it.', s: 'core/response.ts' },
   { oa: 'model', ir: 'model', gm: 'modelVersion', k: 'same',
     n: 'Gemini reports modelVersion when present; otherwise the IR falls back to the model that was requested, since the body has no other trace of it.', s: 'dialects/gemini/response.ts' },
   { oa: 'choices[]', ir: 'output[]', gm: 'candidates[]', k: 'reshape',
     n: 'output can legitimately be EMPTY: a Gemini safety block returns a candidate with no content key whatsoever, so there is nothing to build a message from — and that is a valid response, not an error.', s: 'core/response.ts' },
   { oa: null, ir: 'output[].id', gm: null, k: 'derive',
     n: 'Neither surface gives a message an id of its own, so one is derived as `${responseId}-${index}`. Deterministic, because dialects must stay pure.', s: 'dialects/openai/response.chat.ts' },
+  { oa: null, ir: 'output[].status', gm: null, k: 'derive',
+    n: 'incomplete when that choice’s finish_reason is length, or that candidate’s finishReason is MAX_TOKENS; completed otherwise. Neither wire has a per-message status to write it back to.', s: 'dialects/openai/response.chat.ts' },
 
   { sec: 'Content' },
   { oa: 'message.content', ir: 'output_text part', gm: 'parts[].text', k: 'same',
     n: 'Also concatenated into the top-level output_text convenience field — every output_text part joined, or an empty string when there is none.', s: 'core/response.ts' },
   { oa: 'message.refusal', ir: 'refusal part', gm: null, k: 'lossy',
-    n: 'Asymmetry 4. OpenAI declines WITH WORDS; Gemini sends finishReason SAFETY, no content, and safetyRatings. So the refusal fact lives in finish_reason and this part is the optional extra — an IR that required refusal text could not represent Gemini’s.', s: 'core/response.ts' },
+    n: 'Asymmetry 4. OpenAI declines WITH WORDS; Gemini sends finishReason SAFETY, no content, and safetyRatings. So the refusal fact lives in finish_reason and this part is the optional extra — an IR that required refusal text could not represent Gemini’s. Encoding to Gemini drops the part silently and writes the finish reason as STOP.', s: 'core/response.ts' },
   { oa: 'message.tool_calls[]', ir: 'tool_call part', gm: 'parts[].functionCall', k: 'reshape',
     n: 'Field-for-field identical to the input-side tool_call, so replaying it as context next turn is a move, not a conversion. That is why tool calls are content parts here and not top-level items.', s: 'core/response.ts' },
   { oa: null, ir: 'reasoning part', gm: 'parts[] with thought: true', k: 'reshape',
-    n: 'Gemini 2.5+ marks reasoning by flagging a text part rather than using a distinct field. text is optional because some providers bill for reasoning without revealing it.', s: 'dialects/gemini/response.ts' },
+    n: 'Gemini 2.5+ marks reasoning by flagging a text part rather than using a distinct field, with any thoughtSignature beside it. text is optional because some providers bill for reasoning without revealing it — and a part with no text is not written back to Gemini. chat/completions has no reasoning field and drops the part silently.', s: 'dialects/gemini/response.ts' },
 
   { sec: 'Finish reason', pre: { oa: 'finish_reason', gm: 'finishReason' } },
   { oa: '"stop"', ir: 'end_turn', gm: '"STOP"', k: 'same', n: 'The ordinary case: the model finished on its own.', s: 'dialects/gemini/response.ts' },
   { oa: '"length"', ir: 'max_tokens', gm: '"MAX_TOKENS"', k: 'same', n: 'Truncation. Also sets the message status to incomplete on both sides.', s: 'dialects/openai/response.chat.ts' },
+  { oa: '"stop"', ir: 'stop_sequence', gm: '"STOP"', k: 'lossy',
+    n: 'Neither surface tells a stop sequence apart from a natural stop, so neither decoder produces this — Anthropic’s does. Encoding writes the plain stop, and it decodes back as end_turn.', s: 'dialects/openai/response.chat.ts' },
+  { oa: '"length"', ir: 'context_window_exceeded', gm: '"MAX_TOKENS"', k: 'lossy',
+    n: 'Anthropic’s model_context_window_exceeded. Both surfaces encode it as their length cut-off, the nearest thing they have, which decodes back as max_tokens.', s: 'dialects/gemini/response.ts' },
   { oa: '"tool_calls"', ir: 'tool_use', gm: '"STOP"', k: 'derive',
     n: 'Asymmetry 3, and the one that proves a provider’s finish reason can never be trusted. OpenAI says tool_calls; Gemini says STOP and the ONLY evidence is a functionCall part. Both dialects derive this by inspecting the parts, so the identical event produces the identical IR.', s: 'core/response.ts' },
   { oa: '"content_filter"', ir: 'content_filter', gm: '"SAFETY" +4 more', k: 'reshape',
@@ -478,9 +534,11 @@ const RESPONSE = [
   { oa: 'prompt_tokens_details', ir: 'input_tokens_details', gm: 'cachedContentTokenCount', k: 'reshape',
     n: 'Nested under .cached_tokens in the IR. Gemini’s per-modality breakdown arrays have no home here by choice — they are one provider’s shape, and they remain available in metadata.raw.', s: 'dialects/*/usage.ts' },
   { oa: null, ir: 'input_tokens_details.tool_use_tokens', gm: 'toolUsePromptTokenCount', k: 'lossy',
-    n: 'Google counts it as input — "tokens in the results from tool executions, which are provided back to the model as input" — which is why it lands under the input details. It earns a place in the IR because on generateContent the documented totalTokenCount is the sum of prompt, candidates, tool-use AND thoughts, so without it the gap between input_tokens + output_tokens and total_tokens has no name and a proxy cannot attribute the spend. On Interactions the field is total_tool_use_tokens and is already inside the total rather than added to it. OpenAI reports no equivalent, so the gemini → openai direction drops it.', s: 'dialects/gemini/usage.ts' },
+    n: 'Google counts it as input — "tokens in the results from tool executions, which are provided back to the model as input" — which is why it lands under the input details. It earns a place in the IR because on generateContent the documented totalTokenCount is the sum of prompt, candidates, tool-use AND thoughts, so without it the gap between input_tokens + output_tokens and total_tokens has no name and a proxy cannot attribute the spend. On Interactions the field is total_tool_use_tokens and is already inside the total rather than added to it. OpenAI reports no equivalent, so the gemini → openai direction drops it, silently.', s: 'dialects/gemini/usage.ts' },
   { oa: 'completion_tokens_details', ir: 'output_tokens_details', gm: 'thoughtsTokenCount', k: 'reshape',
     n: 'Nested under .reasoning_tokens in the IR. This is how you see what thinking cost you on a provider that does not show the thinking.', s: 'dialects/*/usage.ts' },
+  { oa: null, ir: 'usage.*.audio_tokens', gm: null, k: 'lossy',
+    n: 'Declared on both input_tokens_details and output_tokens_details, but no dialect reads or writes it yet. OpenAI’s prompt_tokens_details.audio_tokens and completion_tokens_details.audio_tokens stay in metadata.raw.', s: 'core/response.ts' },
 
   { sec: 'Provenance' },
   { oa: 'the whole body', ir: 'metadata.raw', gm: 'the whole body', k: 'same',

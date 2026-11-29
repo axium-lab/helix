@@ -12,7 +12,7 @@ npx serve docs
 |---|---|
 | `index.html` | What it is, install, quick start, support matrix, the design in one page |
 | `sdk.html` | The `Helix` class: responses, streaming, files, models, errors, warnings |
-| `transports.html` | The six transports, their config, URL resolution, writing your own |
+| `transports.html` | The nine transports, their config, URL resolution, the body-reading exceptions, writing your own |
 | `dialects.html` | The four translation functions, the proxy recipe, provider asymmetries |
 | `mapping.html` | Every field, three formats: the interactive OpenAI ⟷ IR ⟷ Gemini map |
 | `reference.html` | The IR types, every export, and how to develop Helix itself |
