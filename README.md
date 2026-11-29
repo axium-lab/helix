@@ -604,3 +604,13 @@ git show 51aa202:old_code/docs/adr/README.md                          # the ADR 
 git show 51aa202:old_code/docs/adr/0004-helix-azure-list-models.md
 git show 51aa202:old_code/src/internal/providers/azure/azure.models.ts
 ```
+
+## Contributing
+
+See [`CONTRIBUTING.md`](./CONTRIBUTING.md). To report a vulnerability, follow
+[`SECURITY.md`](./SECURITY.md) instead of opening an issue.
+
+## License
+
+[MIT](./LICENSE) © Axium Lab. Written and maintained by the people listed in
+[`AUTHORS`](./AUTHORS).

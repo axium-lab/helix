@@ -1,0 +1,55 @@
+name: Bug report
+description: Something does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Remove API keys, tokens and other credentials from anything you paste below.
+  - type: input
+    id: version
+    attributes:
+      label: Helix version
+      placeholder: 0.4.0
+    validations:
+      required: true
+  - type: input
+    id: node
+    attributes:
+      label: Node version
+      placeholder: "22.11.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Dialect translation (proxy use)
+        - SDK (Helix client)
+        - Transport / authentication
+        - Streaming
+        - Files
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: provider
+    attributes:
+      label: Provider and endpoint
+      description: e.g. OpenAI Responses, Anthropic on Vertex AI, Azure deployments, Gemini Interactions.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you expected, and what happened instead. Include the error or warning you got.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction
+      description: The smallest code or request body that shows the problem.
+      render: ts
+    validations:
+      required: true
