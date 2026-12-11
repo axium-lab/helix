@@ -8,6 +8,8 @@ with pre-1.0 conventions: minor bumps signal BREAKING changes; patch bumps are s
 
 ## [Unreleased]
 
+## [0.4.2] — 2026-12-11
+
 ### Added
 
 - **`FoundryOpenAITransport`** — the OpenAI door of a Microsoft Foundry resource,
@@ -633,7 +635,8 @@ before `0.1.0`. Not intended for production workloads.
 - **BREAKING:** `provider: "custom"` removed from `HelixConfig`. Any
   OpenAI-compatible endpoint is reached via `provider: "openai"` with `baseUrl`.
 
-[Unreleased]: https://github.com/axium-lab/helix/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/axium-lab/helix/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/axium-lab/helix/compare/v0.4.0...v0.4.2
 [0.4.0]: https://github.com/axium-lab/helix/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/axium-lab/helix/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/axium-lab/helix/releases/tag/v0.3.1
