@@ -94,7 +94,7 @@ export { AzureAuth } from './azure/auth.js';
 export type { AzureAuthConfig, ServicePrincipal } from './azure/auth.js';
 
 export { BearerAuth } from './auth.js';
-export type { BearerAuthConfig, TokenResult } from './auth.js';
+export type { AccessToken, BearerAuthConfig, TokenResult } from './auth.js';
 
 export { parseSse, formatSse } from './sse.js';
 export type { SseFrame } from './sse.js';

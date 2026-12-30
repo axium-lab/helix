@@ -8,6 +8,20 @@ with pre-1.0 conventions: minor bumps signal BREAKING changes; patch bumps are s
 
 ## [Unreleased]
 
+## [0.4.3] — 2026-12-30
+
+### Added
+
+- **`BearerAuth.tokenWithExpiry()`**, inherited by `GoogleAuth` and `AzureAuth`:
+  `token()` plus when it expires, as the newly exported `AccessToken`
+  (`{ token, expiresAt? }`). For a caller that builds a transport per request and
+  keeps its own token cache outside it, which until now had to guess a TTL — wrong
+  on the GCE/Cloud Run metadata server, whose token may have minutes left.
+  `expiresAt` is epoch milliseconds and the real expiry, without the 60-second
+  refresh margin taken off; it is absent for a static `accessToken` and for a
+  `getAccessToken` that returns a bare string. Same precedence, cache and
+  in-flight mint as `token()`, whose signature and behaviour are unchanged.
+
 ## [0.4.2] — 2026-12-11
 
 ### Added
@@ -635,7 +649,8 @@ before `0.1.0`. Not intended for production workloads.
 - **BREAKING:** `provider: "custom"` removed from `HelixConfig`. Any
   OpenAI-compatible endpoint is reached via `provider: "openai"` with `baseUrl`.
 
-[Unreleased]: https://github.com/axium-lab/helix/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/axium-lab/helix/compare/v0.4.3...HEAD
+[0.4.3]: https://github.com/axium-lab/helix/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/axium-lab/helix/compare/v0.4.0...v0.4.2
 [0.4.0]: https://github.com/axium-lab/helix/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/axium-lab/helix/compare/v0.3.1...v0.3.2

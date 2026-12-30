@@ -51,6 +51,17 @@ export interface MintedToken {
   expiresAt: number;
 }
 
+/** What `BearerAuth.tokenWithExpiry` returns. */
+export interface AccessToken {
+  token: string;
+  /**
+   * Epoch milliseconds: the real expiry, with no refresh margin taken off.
+   * Absent when unknown — a static `accessToken`, or a `getAccessToken` that
+   * returns a bare string.
+   */
+  expiresAt?: number;
+}
+
 /**
  * Refresh this long before the token actually expires.
  *
@@ -70,7 +81,7 @@ export abstract class BearerAuth {
    * rate limit their token endpoints. Sharing the promise makes the extra nine
    * wait for the first.
    */
-  private inFlight: Promise<string> | undefined;
+  private inFlight: Promise<AccessToken> | undefined;
 
   protected constructor(config: BearerAuthConfig) {
     this.base = config;
@@ -87,12 +98,17 @@ export abstract class BearerAuth {
    * 3. Whatever the vendor's `mint()` does with the rest of its config.
    */
   async token(): Promise<string> {
+    return (await this.tokenWithExpiry()).token;
+  }
+
+  /** `token()`, same precedence and same cache, along with when it expires. */
+  async tokenWithExpiry(): Promise<AccessToken> {
     const { accessToken } = this.base;
-    if (accessToken !== undefined && accessToken !== '') return accessToken;
+    if (accessToken !== undefined && accessToken !== '') return { token: accessToken };
 
     const cached = this.cached;
     if (cached && Date.now() < cached.expiresAt - EXPIRY_MARGIN_MS) {
-      return cached.token;
+      return { ...cached };
     }
 
     // Join the mint already running rather than starting a second one.
@@ -104,19 +120,19 @@ export abstract class BearerAuth {
     return this.inFlight;
   }
 
-  private async resolve(): Promise<string> {
+  private async resolve(): Promise<AccessToken> {
     const { getAccessToken } = this.base;
 
     if (getAccessToken) {
       const result = await getAccessToken();
-      if (typeof result === 'string') return result;
+      if (typeof result === 'string') return { token: result };
       this.cached = { token: result.token, expiresAt: result.expiresAt };
-      return result.token;
+      return { ...this.cached };
     }
 
     const minted = await this.mint();
     this.cached = minted;
-    return minted.token;
+    return { ...minted };
   }
 
   /** The vendor's part: turn its configured credential into a token. */

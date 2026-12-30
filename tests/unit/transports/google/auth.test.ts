@@ -297,6 +297,59 @@ describe('GoogleAuth — caching', () => {
   });
 });
 
+describe('GoogleAuth — tokenWithExpiry', () => {
+  it('returns a service account token with the expiry Google gave it', async () => {
+    const fetchImpl = tokenServer();
+    const auth = new GoogleAuth({ credentials: key, fetchImpl });
+
+    const before = Date.now();
+    const { token, expiresAt } = await auth.tokenWithExpiry();
+    const after = Date.now();
+
+    expect(token).toBe('ya29.minted');
+    expect(expiresAt).toBeGreaterThanOrEqual(before + 3_600_000);
+    expect(expiresAt).toBeLessThanOrEqual(after + 3_600_000);
+  });
+
+  it('reports what a metadata server token has left, not a full hour', async () => {
+    // The metadata server hands out a token it already holds, so `expires_in` is
+    // the remainder of its life. A caller caching on a fixed TTL would serve it
+    // dead; this is the number that prevents that, and it is the real expiry —
+    // the 60 s refresh margin is not taken off.
+    const fetchImpl = tokenServer({ access_token: 'gce', expires_in: 240 });
+    const auth = new GoogleAuth({ fetchImpl });
+
+    const before = Date.now();
+    const { token, expiresAt } = await auth.tokenWithExpiry();
+    const after = Date.now();
+
+    expect(token).toBe('gce');
+    expect(expiresAt).toBeGreaterThanOrEqual(before + 240_000);
+    expect(expiresAt).toBeLessThanOrEqual(after + 240_000);
+  });
+
+  it('has no expiry to report for a static token or a bare-string callback', async () => {
+    expect(await new GoogleAuth({ accessToken: 'static' }).tokenWithExpiry()).toEqual({
+      token: 'static',
+    });
+    expect(
+      await new GoogleAuth({ getAccessToken: () => 'rotating' }).tokenWithExpiry(),
+    ).toEqual({ token: 'rotating' });
+  });
+
+  it('shares the cache and the in-flight mint with token()', async () => {
+    const fetchImpl = tokenServer();
+    const auth = new GoogleAuth({ credentials: key, fetchImpl });
+
+    const [plain, dated] = await Promise.all([auth.token(), auth.tokenWithExpiry()]);
+    const again = await auth.tokenWithExpiry();
+
+    expect(plain).toBe('ya29.minted');
+    expect(again).toEqual(dated);
+    expect(fetchImpl.mock.calls.length).toBe(1);
+  });
+});
+
 describe('GoogleAuth — failures', () => {
   it('reports a rejected assertion as auth_error, quoting Google', async () => {
     const fetchImpl = tokenServer(

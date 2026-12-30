@@ -196,6 +196,7 @@ Authentication resolves in this order, and `prepare()` is async because of it:
 export declare class GoogleAuth {
   constructor(config?: GoogleAuthConfig);
   token(): Promise<string>;
+  tokenWithExpiry(): Promise<AccessToken>;
 }
 ```
 
@@ -230,17 +231,30 @@ Identity on AKS and Azure Arc read files, so they go through `getAccessToken`.
 export declare class AzureAuth {
   constructor(config: AzureAuthConfig & { scope: string });
   token(): Promise<string>;
+  tokenWithExpiry(): Promise<AccessToken>;
 }
 
 export declare abstract class BearerAuth {
   token(): Promise<string>;
+  tokenWithExpiry(): Promise<AccessToken>;
   protected abstract mint(): Promise<{ token: string; expiresAt: number }>;
+}
+
+export interface AccessToken {
+  token: string;
+  expiresAt?: number; // epoch ms
 }
 ```
 
 `BearerAuth` is the cache, the expiry margin and the single in-flight mint that
 `GoogleAuth` and `AzureAuth` share; a third vendor would extend it and write
 `mint()` only.
+
+`tokenWithExpiry()` is `token()` plus when the token expires, for a caller that
+keeps its own cache across instances. `expiresAt` is the real expiry — what the
+vendor said, with the 60-second refresh margin **not** taken off, so on a
+metadata server it is whatever the token has left. It is absent when unknown: a
+static `accessToken`, or a `getAccessToken` that returns a bare string.
 
 ### Why `send` does not throw on a 4xx
 
