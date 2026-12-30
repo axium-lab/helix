@@ -88,9 +88,11 @@ export type { GoogleAuthConfig, ServiceAccountKey } from './google/auth.js';
 /**
  * Likewise for Microsoft: the same four ways in, minus the cryptography, and
  * no `@azure/identity` needed for the common cases. `scope` is required when
- * used directly; the transports fill in theirs.
+ * used directly; the transports fill in theirs — exported as `FOUNDRY_SCOPE`
+ * (both Foundry doors) and `AZURE_OPENAI_SCOPE` (`AzureTransport`), the very
+ * constants the transports default to, for a caller minting outside one.
  */
-export { AzureAuth } from './azure/auth.js';
+export { AZURE_OPENAI_SCOPE, AzureAuth, FOUNDRY_SCOPE } from './azure/auth.js';
 export type { AzureAuthConfig, ServicePrincipal } from './azure/auth.js';
 
 export { BearerAuth } from './auth.js';

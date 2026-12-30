@@ -40,7 +40,7 @@ import { FULL_CAPABILITIES } from '../../core/index.js';
 import type { Capabilities, DialectName, WireRequest } from '../../core/index.js';
 import { HttpTransport } from '../base.js';
 import type { HttpTransportConfig } from '../base.js';
-import { AzureAuth, resolveCredential, stripCredentials } from './auth.js';
+import { AZURE_OPENAI_SCOPE, AzureAuth, resolveCredential, stripCredentials } from './auth.js';
 import type { AzureAuthConfig } from './auth.js';
 
 export interface AzureTransportConfig extends HttpTransportConfig, AzureAuthConfig {
@@ -73,9 +73,6 @@ export interface AzureTransportConfig extends HttpTransportConfig, AzureAuthConf
  * Do not "modernise" this without checking against a live resource.
  */
 const DEPLOYMENTS_API_VERSION = '2023-03-15-preview';
-
-/** The audience Azure OpenAI checks an Entra token against. */
-export const AZURE_OPENAI_SCOPE = 'https://cognitiveservices.azure.com/.default';
 
 export class AzureTransport extends HttpTransport {
   /** The point of the exercise: same dialect, different address. */

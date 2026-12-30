@@ -54,7 +54,7 @@ import { FULL_CAPABILITIES, HelixError } from '../../core/index.js';
 import type { Capabilities, DialectName, WireRequest } from '../../core/index.js';
 import { HttpTransport } from '../base.js';
 import type { HttpTransportConfig } from '../base.js';
-import { AzureAuth, resolveCredential, stripCredentials } from './auth.js';
+import { AzureAuth, FOUNDRY_SCOPE, resolveCredential, stripCredentials } from './auth.js';
 import type { AzureAuthConfig } from './auth.js';
 
 /**
@@ -98,9 +98,6 @@ export interface FoundryAnthropicTransportConfig
 }
 
 const FOUNDRY_HOST_SUFFIX = '.services.ai.azure.com';
-
-/** The audience Foundry's data plane checks an Entra token against. */
-export const FOUNDRY_SCOPE = 'https://ai.azure.com/.default';
 
 export class FoundryAnthropicTransport extends HttpTransport {
   readonly dialect: DialectName = 'anthropic';

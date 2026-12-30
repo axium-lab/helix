@@ -51,6 +51,16 @@ import { HelixError } from '../../core/index.js';
 import { BearerAuth, describeFailure, readTokenResponse } from '../auth.js';
 import type { BearerAuthConfig, MintedToken } from '../auth.js';
 
+/**
+ * The audience Foundry's data plane checks an Entra token against. Both Foundry
+ * doors — `FoundryOpenAITransport` and `FoundryAnthropicTransport` — default to
+ * it, so one token serves the two.
+ */
+export const FOUNDRY_SCOPE = 'https://ai.azure.com/.default';
+
+/** The audience Azure OpenAI checks an Entra token against: `AzureTransport`'s default. */
+export const AZURE_OPENAI_SCOPE = 'https://cognitiveservices.azure.com/.default';
+
 /** Where a token comes from, in order of precedence. See `AzureAuth.token`. */
 export interface AzureAuthConfig extends BearerAuthConfig {
   /** A service principal: the client-secret flow. */

@@ -8,6 +8,21 @@ with pre-1.0 conventions: minor bumps signal BREAKING changes; patch bumps are s
 
 ## [Unreleased]
 
+### Added
+
+- **`FOUNDRY_SCOPE`** and **`AZURE_OPENAI_SCOPE`** exported from the package
+  root: the Entra ID scopes the Azure transports default to
+  (`https://ai.azure.com/.default` for `FoundryOpenAITransport` and
+  `FoundryAnthropicTransport`, `https://cognitiveservices.azure.com/.default`
+  for `AzureTransport`). For a caller that builds its own `AzureAuth` outside a
+  transport — `new AzureAuth({ scope: FOUNDRY_SCOPE }).tokenWithExpiry()` — and
+  should not have to copy the literal. `scope` stays required on `AzureAuth`.
+
+### Changed
+
+- The Foundry scope is defined once, in `transports/azure/auth.ts`, instead of
+  once per Foundry transport. No behaviour change.
+
 ## [0.4.3] — 2026-12-30
 
 ### Added
