@@ -8,6 +8,8 @@ with pre-1.0 conventions: minor bumps signal BREAKING changes; patch bumps are s
 
 ## [Unreleased]
 
+## [0.4.4] — 2026-12-30
+
 ### Added
 
 - **`FOUNDRY_SCOPE`** and **`AZURE_OPENAI_SCOPE`** exported from the package
@@ -664,7 +666,8 @@ before `0.1.0`. Not intended for production workloads.
 - **BREAKING:** `provider: "custom"` removed from `HelixConfig`. Any
   OpenAI-compatible endpoint is reached via `provider: "openai"` with `baseUrl`.
 
-[Unreleased]: https://github.com/axium-lab/helix/compare/v0.4.3...HEAD
+[Unreleased]: https://github.com/axium-lab/helix/compare/v0.4.4...HEAD
+[0.4.4]: https://github.com/axium-lab/helix/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/axium-lab/helix/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/axium-lab/helix/compare/v0.4.0...v0.4.2
 [0.4.0]: https://github.com/axium-lab/helix/compare/v0.3.2...v0.4.0
